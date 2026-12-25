@@ -1,4 +1,45 @@
-# vnx-terminal
+<p align="center">
+  <img src="assets/banner.svg" alt="vnx-terminal" width="100%" />
+</p>
+
+<p align="center">
+  <a href="https://github.com/uranium89/vnx-terminal/releases/latest">
+    <img src="https://img.shields.io/github/v/release/uranium89/vnx-terminal?style=flat-square&logo=github&label=release&color=e67e22" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/uranium89/vnx-terminal">
+    <img src="https://img.shields.io/badge/repo-uranium89%2Fvnx--terminal-2f6f9f?style=flat-square&logo=github" alt="GitHub Repo" />
+  </a>
+  <a href="https://www.rust-lang.org">
+    <img src="https://img.shields.io/badge/rust-stable-000000?style=flat-square&logo=rust" alt="Rust" />
+  </a>
+  <a href="https://ratatui.rs">
+    <img src="https://img.shields.io/badge/tui-ratatui-1b8a7a?style=flat-square" alt="Ratatui" />
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/uranium89/vnx-terminal/actions/workflows/ci.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/uranium89/vnx-terminal/ci.yml?branch=main&style=flat-square&label=CI%20%26%20DevSecOps" alt="CI Status" />
+  </a>
+  <a href="https://github.com/uranium89/vnx-terminal/releases">
+    <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Ubuntu%20%7C%20Windows-5c6bc0?style=flat-square" alt="Platform Support" />
+  </a>
+  <a href="https://github.com/uranium89/vnx-terminal/issues">
+    <img src="https://img.shields.io/github/issues/uranium89/vnx-terminal?style=flat-square&color=8cb369" alt="Issues" />
+  </a>
+  <a href="https://github.com/uranium89/vnx-terminal/stargazers">
+    <img src="https://img.shields.io/github/stars/uranium89/vnx-terminal?style=flat-square&color=f5c542" alt="Stars" />
+  </a>
+</p>
+
+<p align="center">
+  <a href="#cài-đặt--chạy">Cài đặt</a> ·
+  <a href="#kiến-trúc">Kiến trúc</a> ·
+  <a href="#tính-năng--phím-tắt">Tính năng & phím tắt</a> ·
+  <a href="https://github.com/uranium89/vnx-terminal/releases">Releases</a> ·
+  <a href="https://github.com/uranium89/vnx-terminal/issues/new">Báo lỗi</a> ·
+  <a href="https://github.com/uranium89/vnx-terminal/issues/new">Đề xuất tính năng</a>
+</p>
 
 Terminal (TUI) hỗ trợ nhà đầu tư Việt Nam phân tích cổ phiếu (HOSE/HNX/UPCOM) — **built with Rust + `ratatui`**.
 
