@@ -109,6 +109,10 @@ async fn main() -> Result<()> {
     res
 }
 
+fn should_redraw_after_tick(had_toast: bool, has_toast: bool) -> bool {
+    had_toast && !has_toast
+}
+
 async fn run_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
@@ -116,9 +120,13 @@ async fn run_loop(
 ) -> Result<()> {
     let mut events = EventStream::new();
     let mut tick = tokio::time::interval(Duration::from_millis(200));
+    let mut dirty = true;
 
     loop {
-        terminal.draw(|f| ui::draw(f, app))?;
+        if dirty {
+            terminal.draw(|f| ui::draw(f, app))?;
+            dirty = false;
+        }
 
         tokio::select! {
             Some(ev) = rx.recv() => {
@@ -126,16 +134,26 @@ async fn run_loop(
                 while let Ok(more) = rx.try_recv() {
                     app.handle_event(more);
                 }
+                dirty = true;
             }
             maybe_term = events.next() => {
-                if let Some(Ok(Event::Key(key))) = maybe_term {
-                    if key.kind == KeyEventKind::Press {
+                match maybe_term {
+                    Some(Ok(Event::Key(key))) if key.kind == KeyEventKind::Press => {
                         app.handle_key(key);
+                        dirty = true;
                     }
+                    Some(Ok(Event::Resize(_, _))) => {
+                        dirty = true;
+                    }
+                    _ => {}
                 }
             }
             _ = tick.tick() => {
+                let had_toast = app.toast.is_some();
                 app.tick();
+                if should_redraw_after_tick(had_toast, app.toast.is_some()) {
+                    dirty = true;
+                }
             }
         }
 
@@ -144,4 +162,17 @@ async fn run_loop(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_should_redraw_after_tick() {
+        assert!(!should_redraw_after_tick(false, false));
+        assert!(!should_redraw_after_tick(true, true));
+        assert!(should_redraw_after_tick(true, false));
+        assert!(!should_redraw_after_tick(false, true));
+    }
 }
