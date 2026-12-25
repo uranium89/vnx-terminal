@@ -114,7 +114,7 @@ impl App {
                 }
                 KeyCode::Char('q') | KeyCode::Char('Q') => self.should_quit = true,
                 KeyCode::Char('r') | KeyCode::Char('R') => self.spawn_screener_load(),
-                KeyCode::Char(c @ '1'..='5') => {
+                KeyCode::Char(c @ '1'..='7') => {
                     let idx = (c as usize) - ('1' as usize);
                     self.screener.filters[idx] = !self.screener.filters[idx];
                     self.screener.selected = 0;

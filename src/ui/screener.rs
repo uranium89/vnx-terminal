@@ -1,12 +1,42 @@
 use crate::app::App;
+use crate::berkshire::{CompanyType, Pillar};
 use crate::i18n::tr;
-use crate::signals::FILTER_KEYS;
 use crate::ui::split_header_body_footer;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState};
 use ratatui::Frame;
+
+const SCREENER_FILTERS: [&str; 7] = [
+    "filter_berkshire",
+    "filter_moat",
+    "filter_no_flags",
+    "filter_valuation",
+    "filter_capital",
+    "filter_ma50",
+    "filter_streak",
+];
+
+fn score_cell(score: Option<u8>, lang: &str) -> Cell<'static> {
+    match score {
+        Some(sc) => {
+            let color = if sc >= 70 {
+                Color::Green
+            } else if sc >= 50 {
+                Color::Yellow
+            } else {
+                Color::Red
+            };
+            Cell::from(format!("{sc}")).style(
+                Style::default()
+                    .fg(color)
+                    .add_modifier(Modifier::BOLD),
+            )
+        }
+        None => Cell::from(tr(lang, "na").to_string()),
+    }
+}
 
 pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     let lang = app.lang();
@@ -44,17 +74,11 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Min(6)])
+        .constraints([Constraint::Length(4), Constraint::Min(6)])
         .split(body_area);
 
-    // Filter bar (toggle with keys 1-5)
-    let mut filter_spans = Vec::new();
-    let all_filters: Vec<&str> = FILTER_KEYS
-        .iter()
-        .copied()
-        .chain(std::iter::once("filter_berkshire"))
-        .collect();
-    for (i, key) in all_filters.iter().enumerate() {
+    // Two-row filter bar so all 7 Berkshire + flow filters fit comfortably
+    let make_span = |i: usize, key: &str| {
         let on = s.filters[i];
         let mark = if on { "☑" } else { "☐" };
         let style = if on {
@@ -64,13 +88,21 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         } else {
             Style::default().fg(Color::Gray)
         };
-        filter_spans.push(Span::styled(
-            format!(" [{}] {mark} {}  ", i + 1, tr(lang, key)),
-            style,
-        ));
-    }
+        Span::styled(format!(" [{}] {mark} {}  ", i + 1, tr(lang, key)), style)
+    };
+    let row1: Vec<Span> = SCREENER_FILTERS[..4]
+        .iter()
+        .enumerate()
+        .map(|(i, k)| make_span(i, k))
+        .collect();
+    let row2: Vec<Span> = SCREENER_FILTERS[4..]
+        .iter()
+        .enumerate()
+        .map(|(i, k)| make_span(i + 4, k))
+        .collect();
     frame.render_widget(
-        Paragraph::new(Line::from(filter_spans)).block(Block::default().borders(Borders::ALL)),
+        Paragraph::new(vec![Line::from(row1), Line::from(row2)])
+            .block(Block::default().borders(Borders::ALL)),
         chunks[0],
     );
 
@@ -95,16 +127,26 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         filtered
             .iter()
             .map(|snap| {
+                let bk = s.berkshire_scores.get(&snap.symbol);
+                let type_lbl = match bk.map(|b| b.company_type) {
+                    Some(CompanyType::Bank) => tr(lang, "bk_type_bank"),
+                    Some(CompanyType::NonFinancial) => tr(lang, "bk_type_nonfin"),
+                    None => tr(lang, "na"),
+                };
+                let flags_cell = match bk {
+                    Some(b) if b.red_flags.is_empty() => {
+                        Cell::from("✓").style(Style::default().fg(Color::Green))
+                    }
+                    Some(b) => Cell::from(format!("!{}", b.red_flags.len())).style(
+                        Style::default()
+                            .fg(Color::Red)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    None => Cell::from(tr(lang, "na")),
+                };
                 let ma = match snap.above_ma50 {
                     Some(true) => Cell::from("✓").style(Style::default().fg(Color::Green)),
                     Some(false) => Cell::from("✗").style(Style::default().fg(Color::Red)),
-                    None => Cell::from(tr(lang, "na")),
-                };
-                let d52 = match snap.dist_52w_pct {
-                    Some(v) => {
-                        let color = if v > -5.0 { Color::Green } else { Color::White };
-                        Cell::from(format!("{v:+.1}%")).style(Style::default().fg(color))
-                    }
                     None => Cell::from(tr(lang, "na")),
                 };
                 let streak_color = if snap.foreign_streak > 0 {
@@ -114,40 +156,23 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
                 } else {
                     Color::White
                 };
-                let prop = snap
-                    .prop_net
-                    .map(|v| format!("{:+.1}", v / 1e9))
-                    .unwrap_or_else(|| tr(lang, "na").to_string());
-                let bk_cell = match s
-                    .berkshire_scores
-                    .get(&snap.symbol)
-                    .and_then(|b| b.score)
-                {
-                    Some(sc) => {
-                        let color = if sc >= 70 {
-                            Color::Green
-                        } else if sc >= 50 {
-                            Color::Yellow
-                        } else {
-                            Color::Red
-                        };
-                        Cell::from(format!("{sc}")).style(
-                            Style::default().fg(color).add_modifier(Modifier::BOLD),
-                        )
-                    }
-                    None => Cell::from(tr(lang, "na")),
-                };
                 Row::new(vec![
                     Cell::from(snap.symbol.as_str())
                         .style(Style::default().add_modifier(Modifier::BOLD)),
-                    bk_cell,
+                    Cell::from(type_lbl).style(Style::default().fg(Color::DarkGray)),
+                    score_cell(bk.and_then(|b| b.score), lang),
+                    score_cell(bk.and_then(|b| b.pillar_score(Pillar::Moat)), lang),
+                    score_cell(bk.and_then(|b| b.pillar_score(Pillar::Valuation)), lang),
+                    score_cell(
+                        bk.and_then(|b| b.pillar_score(Pillar::CapitalAllocation)),
+                        lang,
+                    ),
+                    flags_cell,
                     ratio_cell(snap.pe_ratio),
                     ratio_cell(snap.pb_ratio),
                     ma,
-                    d52,
                     Cell::from(format!("{:+}", snap.foreign_streak))
                         .style(Style::default().fg(streak_color)),
-                    Cell::from(prop),
                 ])
             })
             .collect()
@@ -156,25 +181,31 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     let table = Table::new(
         rows,
         [
+            Constraint::Length(8),
             Constraint::Length(10),
+            Constraint::Length(5),
             Constraint::Length(6),
-            Constraint::Length(10),
-            Constraint::Length(10),
+            Constraint::Length(6),
+            Constraint::Length(6),
+            Constraint::Length(6),
             Constraint::Length(8),
-            Constraint::Length(10),
             Constraint::Length(8),
-            Constraint::Min(14),
+            Constraint::Length(6),
+            Constraint::Min(6),
         ],
     )
     .header(Row::new(vec![
         Cell::from(tr(lang, "col_symbol")).style(Style::default().fg(Color::Cyan)),
+        Cell::from(tr(lang, "col_type")).style(Style::default().fg(Color::Cyan)),
         Cell::from("BK").style(Style::default().fg(Color::Cyan)),
+        Cell::from("Moat").style(Style::default().fg(Color::Cyan)),
+        Cell::from(tr(lang, "col_val_short")).style(Style::default().fg(Color::Cyan)),
+        Cell::from(tr(lang, "col_cap_short")).style(Style::default().fg(Color::Cyan)),
+        Cell::from(tr(lang, "col_flags")).style(Style::default().fg(Color::Cyan)),
         Cell::from("P/E").style(Style::default().fg(Color::Cyan)),
         Cell::from("P/B").style(Style::default().fg(Color::Cyan)),
         Cell::from("MA50").style(Style::default().fg(Color::Cyan)),
-        Cell::from("52w").style(Style::default().fg(Color::Cyan)),
         Cell::from("KN").style(Style::default().fg(Color::Cyan)),
-        Cell::from(tr(lang, "col_prop")).style(Style::default().fg(Color::Cyan)),
     ]))
     .block(Block::default().borders(Borders::ALL))
     .row_highlight_style(
@@ -191,8 +222,12 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_stateful_widget(table, chunks[1], &mut state);
 
     frame.render_widget(
-        Paragraph::new(format!(" {}  ·  {}", tr(lang, "screener_hint"), tr(lang, "disclaimer")))
-            .block(Block::default().borders(Borders::TOP)),
+        Paragraph::new(format!(
+            " {}  ·  {}",
+            tr(lang, "screener_hint"),
+            tr(lang, "disclaimer")
+        ))
+        .block(Block::default().borders(Borders::TOP)),
         footer_area,
     );
 }
