@@ -750,7 +750,7 @@ impl FireAntClient {
                 }
             }
         }
-        out.sort_by(|a, b| b.year.cmp(&a.year));
+        out.sort_by_key(|a| std::cmp::Reverse(a.year));
         self.cache.write().await.dividends.insert(
             sym,
             CacheEntry {
@@ -912,7 +912,7 @@ impl FireAntClient {
                 });
             }
         }
-        out.sort_by(|a, b| (b.year, b.quarter).cmp(&(a.year, a.quarter)));
+        out.sort_by_key(|a| std::cmp::Reverse((a.year, a.quarter)));
         self.cache.write().await.financials.insert(
             key,
             CacheEntry {

@@ -70,7 +70,7 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
         "filter_ma50" => if en { "Above MA50" } else { "Trên MA50" },
         "filter_streak" => if en { "Foreign buy ≥3" } else { "KN mua ≥3" },
         "filter_berkshire" => if en { "Berkshire ≥70" } else { "BK ≥70" },
-        "filter_moat" => if en { "Moat ≥75" } else { "Moat ≥75" },
+        "filter_moat" => "Moat ≥75",
         "filter_no_flags" => if en { "0 Red flags" } else { "0 Cờ đỏ" },
         "filter_valuation" => if en { "Valuation ≥65" } else { "Định giá ≥65" },
         "filter_capital" => if en { "Div & Growth ≥70" } else { "Cổ tức & TT ≥70" },
