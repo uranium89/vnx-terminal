@@ -1,5 +1,6 @@
 mod alerts;
 mod app;
+mod berkshire;
 mod config;
 mod feed;
 mod fireant;
