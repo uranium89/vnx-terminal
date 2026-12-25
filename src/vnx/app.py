@@ -9,9 +9,11 @@ import datetime as dt
 from textual.app import App
 
 from . import i18n
+from .alerts import AlertEngine
 from .config import Config, load_config
 from .feed import PollingFeed
 from .fireant import FireAntClient, Quote, TZ_VN
+from .i18n import t
 from .screens.watchlist import WatchlistScreen
 
 
@@ -41,6 +43,7 @@ class VnxApp(App):
         self.last_update: str | None = None  # HH:MM:SS of last refresh
         self.last_session_date: str | None = None
         self.net_error: bool = False
+        self.alerts_engine = AlertEngine(config.alerts)
         self._feed_task: asyncio.Task | None = None
 
     def on_mount(self) -> None:
@@ -65,6 +68,10 @@ class VnxApp(App):
         self.quotes[quote.symbol] = quote
         self.last_session_date = quote.date
         self.last_update = dt.datetime.now(TZ_VN).strftime("%H:%M:%S")
+        for alert in self.alerts_engine.evaluate(quote):
+            message = t("alert_fired", symbol=alert.symbol, op=alert.op, price=f"{alert.price:,.0f}", last=f"{quote.last:,.0f}")
+            self.notify(message, severity="warning", timeout=10)
+            self.bell()
 
     def _on_error(self, symbol: str, exc: Exception) -> None:
         self.failed[symbol] = True

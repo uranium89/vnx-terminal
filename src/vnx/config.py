@@ -18,6 +18,27 @@ def config_dir() -> Path:
 
 
 @dataclass
+class Alert:
+    symbol: str
+    op: str  # ">=" | "<=" | ">" | "<"
+    price: float  # VND
+
+    def holds(self, last: float) -> bool:
+        if self.op == ">=":
+            return last >= self.price
+        if self.op == "<=":
+            return last <= self.price
+        if self.op == ">":
+            return last > self.price
+        if self.op == "<":
+            return last < self.price
+        return False
+
+
+_VALID_OPS = {">=", "<=", ">", "<"}
+
+
+@dataclass
 class Holding:
     symbol: str
     qty: float
@@ -30,6 +51,8 @@ def load_portfolio(path: Path | None = None) -> list[Holding]:
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
+            "# Price alerts are configured in config.yaml under `alerts:` — e.g.\n"
+            "#   alerts:\n#     - symbol: FPT\n#       op: \">=\"\n#       price: 94000\n"
             "# Manual holdings — edit this file, the TUI view is read-only.\n"
             "holdings:\n"
             "  - symbol: FPT\n"
@@ -55,6 +78,7 @@ class Config:
     language: str = "vi"  # "vi" | "en"
     watchlist: list[str] = field(default_factory=lambda: list(DEFAULT_WATCHLIST))
     poll_interval: float = DEFAULT_POLL_INTERVAL
+    alerts: list[Alert] = field(default_factory=list)
 
     def save(self, path: Path | None = None) -> None:
         path = path or (config_dir() / "config.yaml")
@@ -63,6 +87,7 @@ class Config:
             "language": self.language,
             "watchlist": self.watchlist,
             "poll_interval": self.poll_interval,
+            "alerts": [{"symbol": a.symbol, "op": a.op, "price": a.price} for a in self.alerts],
         }
         path.write_text(yaml.safe_dump(payload, allow_unicode=True, sort_keys=False))
 
@@ -85,4 +110,11 @@ def load_config(path: Path | None = None) -> Config:
     interval = raw.get("poll_interval")
     if isinstance(interval, (int, float)) and interval >= 2:
         cfg.poll_interval = float(interval)
+    for item in raw.get("alerts") or []:
+        try:
+            alert = Alert(str(item["symbol"]).strip().upper(), str(item["op"]), float(item["price"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if alert.symbol and alert.op in _VALID_OPS and alert.price > 0:
+            cfg.alerts.append(alert)
     return cfg
