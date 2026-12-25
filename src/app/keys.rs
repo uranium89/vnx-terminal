@@ -49,11 +49,14 @@ impl App {
                 }
                 _ => {}
             },
-            Screen::Profile(_) => match key.code {
+            Screen::Profile(sym) => match key.code {
                 KeyCode::Esc => {
                     self.stack.pop();
                 }
                 KeyCode::Char('q') | KeyCode::Char('Q') => self.should_quit = true,
+                KeyCode::Char('r') | KeyCode::Char('R') => {
+                    self.spawn_detail_load(sym);
+                }
                 KeyCode::Down | KeyCode::Char('j') => {
                     self.detail.profile_scroll = self.detail.profile_scroll.saturating_add(1);
                 }
@@ -66,11 +69,20 @@ impl App {
                 KeyCode::Esc => {
                     self.stack.pop();
                 }
-                KeyCode::Char('q') | KeyCode::Char('Q') => {
+                KeyCode::Char('q') | KeyCode::Char('Q') => self.should_quit = true,
+                KeyCode::Char('1') => {
                     self.spawn_financials_load(sym, "Q".to_string());
                 }
-                KeyCode::Char('y') | KeyCode::Char('Y') => {
+                KeyCode::Char('2') | KeyCode::Char('y') | KeyCode::Char('Y') => {
                     self.spawn_financials_load(sym, "Y".to_string());
+                }
+                KeyCode::Char('t') | KeyCode::Char('T') => {
+                    let next = if self.financials.period == "Q" { "Y" } else { "Q" };
+                    self.spawn_financials_load(sym, next.to_string());
+                }
+                KeyCode::Char('r') | KeyCode::Char('R') => {
+                    let period = self.financials.period.clone();
+                    self.spawn_financials_load(sym, period);
                 }
                 KeyCode::Char('b') | KeyCode::Char('B') => {
                     self.financials.show_berkshire = !self.financials.show_berkshire;
@@ -115,13 +127,38 @@ impl App {
                 KeyCode::Char('q') | KeyCode::Char('Q') => self.should_quit = true,
                 KeyCode::Char('r') | KeyCode::Char('R') => self.spawn_screener_load(),
                 KeyCode::Char(c @ '1'..='7') => {
+                    let prev_sym = self
+                        .filtered_screener()
+                        .get(self.screener.selected)
+                        .map(|s| s.symbol.clone());
                     let idx = (c as usize) - ('1' as usize);
                     self.screener.filters[idx] = !self.screener.filters[idx];
-                    self.screener.selected = 0;
+                    let filtered = self.filtered_screener();
+                    self.screener.selected = prev_sym
+                        .and_then(|sym| filtered.iter().position(|s| s.symbol == sym))
+                        .unwrap_or(0);
+                }
+                KeyCode::Char('c') | KeyCode::Char('C') | KeyCode::Char('0') => {
+                    let prev_sym = self
+                        .filtered_screener()
+                        .get(self.screener.selected)
+                        .map(|s| s.symbol.clone());
+                    self.screener.filters = [false; 7];
+                    let filtered = self.filtered_screener();
+                    self.screener.selected = prev_sym
+                        .and_then(|sym| filtered.iter().position(|s| s.symbol == sym))
+                        .unwrap_or(0);
                 }
                 KeyCode::Char('g') | KeyCode::Char('G') => {
+                    let prev_sym = self
+                        .filtered_screener()
+                        .get(self.screener.selected)
+                        .map(|s| s.symbol.clone());
                     self.screener.sort_by_berkshire = !self.screener.sort_by_berkshire;
-                    self.screener.selected = 0;
+                    let filtered = self.filtered_screener();
+                    self.screener.selected = prev_sym
+                        .and_then(|sym| filtered.iter().position(|s| s.symbol == sym))
+                        .unwrap_or(0);
                 }
                 KeyCode::Down | KeyCode::Char('j') => {
                     let len = self.filtered_screener().len();
@@ -178,7 +215,14 @@ impl App {
                 }
             }
             KeyCode::Char('g') | KeyCode::Char('G') => {
+                let prev_sym = self.selected_watchlist_symbol();
                 self.wl_order = (self.wl_order + 1) % 3;
+                if let Some(sym) = prev_sym {
+                    let list = self.sorted_watchlist();
+                    if let Some(idx) = list.iter().position(|s| s == &sym) {
+                        self.wl_selected = idx;
+                    }
+                }
             }
             KeyCode::Char('a') | KeyCode::Char('A') => {
                 self.modal = Some(Modal::WatchlistInput {
@@ -252,6 +296,7 @@ impl App {
                 if let Some(item) = self.news.items.get(self.news.selected) {
                     let id = item.news_id.clone();
                     self.news.article = Some(item.clone());
+                    self.news.reading = true;
                     self.spawn_news_detail(id);
                 }
             }
@@ -437,7 +482,11 @@ impl App {
                     }
                     if let Err(e) = self.config.save() {
                         self.config.watchlist = old;
-                        self.notify(e.to_string(), true);
+                        self.modal = Some(Modal::WatchlistInput {
+                            original,
+                            input,
+                            error: Some(e.to_string()),
+                        });
                         return;
                     }
                     if let Ok(mut fs) = self.feed_symbols.write() {
@@ -540,8 +589,8 @@ impl App {
                                 symbol.push(c.to_ascii_uppercase());
                             }
                         }
-                        1 if c.is_ascii_digit() || c == '.' => qty.push(c),
-                        2 if c.is_ascii_digit() || c == '.' => cost.push(c),
+                        1 if c.is_ascii_digit() || (c == '.' && !qty.contains('.')) => qty.push(c),
+                        2 if c.is_ascii_digit() || (c == '.' && !cost.contains('.')) => cost.push(c),
                         _ => {}
                     }
                     error = None;
@@ -556,15 +605,50 @@ impl App {
                 }
                 KeyCode::Enter => {
                     let sym = symbol.trim().to_uppercase();
+                    if sym.is_empty() || !sym.chars().all(|c| c.is_ascii_alphanumeric()) {
+                        focus = 0;
+                        error = Some(tr(self.lang(), "invalid_symbol").to_string());
+                        self.modal = Some(Modal::PositionInput {
+                            original_idx,
+                            symbol,
+                            qty,
+                            cost,
+                            focus,
+                            error,
+                        });
+                        return;
+                    }
                     let qv = qty.trim().parse::<f64>().unwrap_or(0.0);
+                    if qv <= 0.0 || !qv.is_finite() {
+                        focus = 1;
+                        error = Some(tr(self.lang(), "invalid_qty").to_string());
+                        self.modal = Some(Modal::PositionInput {
+                            original_idx,
+                            symbol,
+                            qty,
+                            cost,
+                            focus,
+                            error,
+                        });
+                        return;
+                    }
                     let cv = cost.trim().parse::<f64>().unwrap_or(0.0);
-                    if sym.is_empty()
-                        || !sym.chars().all(|c| c.is_ascii_alphanumeric())
-                        || qv <= 0.0
-                        || cv <= 0.0
-                        || !(qv * cv).is_finite()
-                    {
-                        error = Some(tr(self.lang(), "invalid_position").to_string());
+                    if cv <= 0.0 || !cv.is_finite() {
+                        focus = 2;
+                        error = Some(tr(self.lang(), "invalid_cost").to_string());
+                        self.modal = Some(Modal::PositionInput {
+                            original_idx,
+                            symbol,
+                            qty,
+                            cost,
+                            focus,
+                            error,
+                        });
+                        return;
+                    }
+                    if !(qv * cv).is_finite() {
+                        focus = 1;
+                        error = Some(tr(self.lang(), "invalid_total").to_string());
                         self.modal = Some(Modal::PositionInput {
                             original_idx,
                             symbol,
@@ -576,6 +660,7 @@ impl App {
                         return;
                     }
                     if original_idx.is_none() && self.holdings.iter().any(|h| h.symbol == sym) {
+                        focus = 0;
                         error = Some(tr(self.lang(), "duplicate_position").to_string());
                         self.modal = Some(Modal::PositionInput {
                             original_idx,
@@ -601,7 +686,14 @@ impl App {
                         updated.push(item);
                     }
                     if let Err(e) = save_portfolio(&updated) {
-                        self.notify(e.to_string(), true);
+                        self.modal = Some(Modal::PositionInput {
+                            original_idx,
+                            symbol,
+                            qty,
+                            cost,
+                            focus,
+                            error: Some(e.to_string()),
+                        });
                         return;
                     }
                     self.holdings = updated;

@@ -1,9 +1,9 @@
 use crate::app::App;
 use crate::berkshire::{CompanyType, Grade, Pillar};
 use crate::i18n::{fmt_num, tr};
-use crate::ui::split_header_body_footer;
+use crate::ui::{split_header_body_footer, theme};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table};
 use ratatui::Frame;
@@ -23,19 +23,19 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     let f = &app.financials;
     let (header_area, body_area, footer_area) = split_header_body_footer(area, 2, 2);
 
+    let period_tag = if f.period == "Q" { "[Q]" } else { "[Y]" };
     let title = if f.loading {
-        format!(" {} · {}", f.symbol, tr(lang, "loading"))
+        format!(
+            " {} · {period_tag} · {}",
+            theme::breadcrumb(app),
+            tr(lang, "loading")
+        )
     } else if let Some(err) = &f.error {
-        format!(" {} · {err}", f.symbol)
+        format!(" {} · {period_tag} · {err}", theme::breadcrumb(app))
     } else {
-        format!(" {} · {}", f.symbol, tr(lang, "report_keys"))
+        format!(" {} · {period_tag}", theme::breadcrumb(app))
     };
-    let header = Paragraph::new(title).style(
-        Style::default()
-            .bg(Color::Rgb(20, 45, 80))
-            .fg(Color::White)
-            .add_modifier(Modifier::BOLD),
-    );
+    let header = Paragraph::new(title).style(theme::header_style());
     frame.render_widget(header, header_area);
 
     let (table_area, bk_area) = if f.show_berkshire {
@@ -54,18 +54,15 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
             .block(Block::default().borders(Borders::ALL));
         frame.render_widget(p, table_area);
     } else {
-        let mut header_cells = vec![Cell::from(tr(lang, "metric"))
-            .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD))];
+        let mut header_cells =
+            vec![Cell::from(tr(lang, "metric")).style(theme::col_header_style())];
         for p in periods {
             let lbl = if p.quarter > 0 {
                 format!("Q{}/{}", p.quarter, p.year)
             } else {
                 p.year.to_string()
             };
-            header_cells.push(
-                Cell::from(lbl)
-                    .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
-            );
+            header_cells.push(Cell::from(lbl).style(theme::col_header_style()));
         }
 
         let groups: [(&str, &[&str]); 3] = [
@@ -97,11 +94,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
 
         let mut rows = Vec::new();
         for (group, fields) in groups {
-            let mut gcells = vec![Cell::from(tr(lang, group)).style(
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
-            )];
+            let mut gcells = vec![Cell::from(tr(lang, group)).style(theme::col_header_style())];
             for _ in periods {
                 gcells.push(Cell::from(""));
             }
@@ -157,18 +150,17 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
             let mut rows = Vec::new();
             for c in &bk.criteria {
                 let status_color = match c.grade {
-                    Grade::Pass => Color::Green,
-                    Grade::Warn => Color::Yellow,
-                    Grade::Fail => Color::Red,
-                    Grade::NA => Color::DarkGray,
+                    Grade::Pass => theme::STATUS_UP,
+                    Grade::Warn => theme::STATUS_WARN,
+                    Grade::Fail => theme::STATUS_DOWN,
+                    Grade::NA => theme::TEXT_MUTED,
                 };
                 rows.push(Row::new(vec![
                     Cell::from(tr(lang, pillar_key(c.pillar)))
-                        .style(Style::default().fg(Color::Cyan)),
+                        .style(Style::default().fg(theme::ACCENT)),
                     Cell::from(tr(lang, c.key)),
                     Cell::from(c.value_text.as_str()),
-                    Cell::from(c.threshold_text)
-                        .style(Style::default().fg(Color::DarkGray)),
+                    Cell::from(c.threshold_text).style(Style::default().fg(theme::TEXT_MUTED)),
                     Cell::from(c.grade.symbol())
                         .style(Style::default().fg(status_color).add_modifier(Modifier::BOLD)),
                 ]));
@@ -176,12 +168,17 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
             if !bk.red_flags.is_empty() {
                 for (rf_key, rf_val) in &bk.red_flags {
                     rows.push(Row::new(vec![
-                        Cell::from(tr(lang, "bk_red_flags"))
-                            .style(Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)),
-                        Cell::from(tr(lang, rf_key)).style(Style::default().fg(Color::Red)),
-                        Cell::from(rf_val.as_str()).style(Style::default().fg(Color::Red)),
+                        Cell::from(tr(lang, "bk_red_flags")).style(
+                            Style::default()
+                                .fg(theme::STATUS_ERROR)
+                                .add_modifier(Modifier::BOLD),
+                        ),
+                        Cell::from(tr(lang, rf_key))
+                            .style(Style::default().fg(theme::STATUS_ERROR)),
+                        Cell::from(rf_val.as_str())
+                            .style(Style::default().fg(theme::STATUS_ERROR)),
                         Cell::from(""),
-                        Cell::from("!").style(Style::default().fg(Color::Red)),
+                        Cell::from("!").style(Style::default().fg(theme::STATUS_ERROR)),
                     ]));
                 }
             }
@@ -207,7 +204,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
                 Block::default()
                     .title(Line::from(Span::styled(
                         title,
-                        Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+                        Style::default().fg(theme::ACCENT).add_modifier(Modifier::BOLD),
                     )))
                     .borders(Borders::ALL),
             );

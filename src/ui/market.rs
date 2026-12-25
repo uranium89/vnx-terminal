@@ -1,8 +1,8 @@
 use crate::app::App;
 use crate::i18n::{fmt_num, fmt_vnd, tr};
-use crate::ui::split_header_body_footer;
+use crate::ui::{split_header_body_footer, theme};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState};
 use ratatui::Frame;
 
@@ -13,22 +13,14 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
 
     let title = format!(
         " {}{}",
-        tr(lang, "market_title"),
+        theme::breadcrumb(app),
         if m.loading {
             format!(" · {}", tr(lang, "loading"))
         } else {
             String::new()
         }
     );
-    frame.render_widget(
-        Paragraph::new(title).style(
-            Style::default()
-                .bg(Color::Rgb(20, 45, 80))
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        ),
-        header_area,
-    );
+    frame.render_widget(Paragraph::new(title).style(theme::header_style()), header_area);
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -51,17 +43,12 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
                 Cell::from(""),
             ]),
             Some(q) => {
-                let color = if q.change > 0.0 {
-                    Color::Green
-                } else if q.change < 0.0 {
-                    Color::Red
-                } else {
-                    Color::Yellow
-                };
+                let color = theme::change_color(q.change);
+                let glyph = theme::change_glyph(q.change);
                 Row::new(vec![
                     Cell::from(sym.as_str()).style(Style::default().add_modifier(Modifier::BOLD)),
                     Cell::from(fmt_num(q.last, 2)),
-                    Cell::from(format!("{:+.2}", q.change)).style(Style::default().fg(color)),
+                    Cell::from(format!("{glyph} {:+.2}", q.change)).style(Style::default().fg(color)),
                     Cell::from(format!("{:+.2}%", q.pct)).style(Style::default().fg(color)),
                 ])
             }
@@ -77,10 +64,10 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         ],
     )
     .header(Row::new(vec![
-        Cell::from(tr(lang, "col_symbol")).style(Style::default().fg(Color::Cyan)),
-        Cell::from(tr(lang, "col_last")).style(Style::default().fg(Color::Cyan)),
-        Cell::from(tr(lang, "col_change")).style(Style::default().fg(Color::Cyan)),
-        Cell::from(tr(lang, "col_pct")).style(Style::default().fg(Color::Cyan)),
+        Cell::from(tr(lang, "col_symbol")).style(theme::col_header_style()),
+        Cell::from(tr(lang, "col_last")).style(theme::col_header_style()),
+        Cell::from(tr(lang, "col_change")).style(theme::col_header_style()),
+        Cell::from(tr(lang, "col_pct")).style(theme::col_header_style()),
     ]))
     .block(
         Block::default()
@@ -102,17 +89,12 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
                 Cell::from(""),
             ]),
             Some(q) => {
-                let color = if q.change > 0.0 {
-                    Color::Green
-                } else if q.change < 0.0 {
-                    Color::Red
-                } else {
-                    Color::Yellow
-                };
+                let color = theme::change_color(q.change);
+                let glyph = theme::change_glyph(q.change);
                 Row::new(vec![
                     Cell::from(sym.as_str()).style(Style::default().add_modifier(Modifier::BOLD)),
                     Cell::from(fmt_vnd(q.last)),
-                    Cell::from(format!("{:+}", q.change.round() as i64))
+                    Cell::from(format!("{glyph} {:+}", q.change.round() as i64))
                         .style(Style::default().fg(color)),
                     Cell::from(format!("{:+.2}%", q.pct)).style(Style::default().fg(color)),
                     Cell::from(fmt_vnd(q.volume)),
@@ -131,22 +113,18 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         ],
     )
     .header(Row::new(vec![
-        Cell::from(tr(lang, "col_symbol")).style(Style::default().fg(Color::Cyan)),
-        Cell::from(tr(lang, "col_last")).style(Style::default().fg(Color::Cyan)),
-        Cell::from(tr(lang, "col_change")).style(Style::default().fg(Color::Cyan)),
-        Cell::from(tr(lang, "col_pct")).style(Style::default().fg(Color::Cyan)),
-        Cell::from(tr(lang, "col_volume")).style(Style::default().fg(Color::Cyan)),
+        Cell::from(tr(lang, "col_symbol")).style(theme::col_header_style()),
+        Cell::from(tr(lang, "col_last")).style(theme::col_header_style()),
+        Cell::from(tr(lang, "col_change")).style(theme::col_header_style()),
+        Cell::from(tr(lang, "col_pct")).style(theme::col_header_style()),
+        Cell::from(tr(lang, "col_volume")).style(theme::col_header_style()),
     ]))
     .block(
         Block::default()
             .title(format!(" {} ", tr(lang, "sec_movers")))
             .borders(Borders::ALL),
     )
-    .row_highlight_style(
-        Style::default()
-            .bg(Color::Rgb(40, 60, 90))
-            .add_modifier(Modifier::BOLD),
-    )
+    .row_highlight_style(theme::highlight_style())
     .highlight_symbol("▸ ");
     let mut mov_state = TableState::default();
     if !m.movers.is_empty() {
@@ -159,17 +137,13 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         .industries
         .iter()
         .map(|i| {
-            let color = if i.change_pct > 0.0 {
-                Color::Green
-            } else if i.change_pct < 0.0 {
-                Color::Red
-            } else {
-                Color::Yellow
-            };
+            let color = theme::change_color(i.change_pct);
+            let glyph = theme::change_glyph(i.change_pct);
             Row::new(vec![
                 Cell::from(i.name.as_str()),
                 Cell::from(fmt_num(i.index, 2)),
-                Cell::from(format!("{:+.2}%", i.change_pct)).style(Style::default().fg(color)),
+                Cell::from(format!("{glyph} {:+.2}%", i.change_pct))
+                    .style(Style::default().fg(color)),
             ])
         })
         .collect();
@@ -182,9 +156,9 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         ],
     )
     .header(Row::new(vec![
-        Cell::from(tr(lang, "col_industry")).style(Style::default().fg(Color::Cyan)),
-        Cell::from(tr(lang, "col_index")).style(Style::default().fg(Color::Cyan)),
-        Cell::from(tr(lang, "col_pct")).style(Style::default().fg(Color::Cyan)),
+        Cell::from(tr(lang, "col_industry")).style(theme::col_header_style()),
+        Cell::from(tr(lang, "col_index")).style(theme::col_header_style()),
+        Cell::from(tr(lang, "col_pct")).style(theme::col_header_style()),
     ]))
     .block(
         Block::default()

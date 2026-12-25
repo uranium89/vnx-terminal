@@ -606,4 +606,108 @@ mod tests {
         assert!(app.pf_history.is_empty());
         assert!(app.pf_history_loading);
     }
+
+    #[test]
+    fn test_position_input_validation_focus_and_decimal() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let mut app = test_app();
+        app.modal = Some(Modal::PositionInput {
+            original_idx: None,
+            symbol: "FPT".to_string(),
+            qty: "1.5".to_string(),
+            cost: String::new(),
+            focus: 1,
+            error: None,
+        });
+        // Reject second decimal dot in qty
+        app.handle_key(KeyEvent::new(KeyCode::Char('.'), KeyModifiers::NONE));
+        match app.modal.as_ref().unwrap() {
+            Modal::PositionInput { qty, .. } => assert_eq!(qty, "1.5"),
+            _ => panic!("expected PositionInput"),
+        }
+        // Enter with missing cost moves focus to cost field and preserves qty
+        app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        match app.modal.as_ref().unwrap() {
+            Modal::PositionInput {
+                symbol,
+                qty,
+                focus,
+                error,
+                ..
+            } => {
+                assert_eq!(symbol, "FPT");
+                assert_eq!(qty, "1.5");
+                assert_eq!(*focus, 2);
+                assert!(error.is_some());
+            }
+            _ => panic!("expected PositionInput"),
+        }
+    }
+
+    #[test]
+    fn test_financials_q_quits_and_watchlist_sort_preserves_symbol() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let mut app = test_app();
+        app.stack.push(Screen::Financials("FPT".to_string()));
+        app.handle_key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE));
+        assert!(app.should_quit);
+
+        let mut app2 = test_app();
+        app2.config.watchlist = vec!["AAA".to_string(), "FPT".to_string()];
+        app2.quotes.insert(
+            "AAA".to_string(),
+            Quote {
+                symbol: "AAA".to_string(),
+                last: 10_000.0,
+                change: 0.0,
+                pct: 0.0,
+                volume: 100.0,
+                date: "2026-12-25".to_string(),
+            },
+        );
+        app2.quotes.insert(
+            "FPT".to_string(),
+            Quote {
+                symbol: "FPT".to_string(),
+                last: 100_000.0,
+                change: 5_000.0,
+                pct: 5.26,
+                volume: 1000.0,
+                date: "2026-12-25".to_string(),
+            },
+        );
+        app2.wl_selected = 1; // FPT in watchlist order
+        assert_eq!(app2.selected_watchlist_symbol().as_deref(), Some("FPT"));
+        app2.handle_key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE));
+        // Now sorted by gainers (FPT first), selection must follow FPT to index 0
+        assert_eq!(app2.wl_selected, 0);
+        assert_eq!(app2.selected_watchlist_symbol().as_deref(), Some("FPT"));
+    }
+
+    #[tokio::test]
+    async fn test_screener_clear_filters_and_news_autofocus() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let mut app = test_app();
+        app.stack.push(Screen::Screener);
+        app.screener.filters = [true, false, true, false, false, false, false];
+        app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE));
+        assert_eq!(app.screener.filters, [false; 7]);
+
+        let mut app2 = test_app();
+        app2.stack.push(Screen::News);
+        app2.news.items.push(MarketNewsItem {
+            news_id: "1".to_string(),
+            title: "Headline".to_string(),
+            date: "2026-12-25".to_string(),
+            time: "09:00".to_string(),
+            source: "VNE".to_string(),
+            tag_codes: "FPT".to_string(),
+            url: String::new(),
+            abstract_text: String::new(),
+            content: String::new(),
+        });
+        assert!(!app2.news.reading);
+        app2.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert!(app2.news.reading);
+    }
 }

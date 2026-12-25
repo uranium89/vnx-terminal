@@ -7,11 +7,18 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
         "losers" => if en { "% low to high" } else { "% tăng dần" },
         "stale" => if en { "stale" } else { "giá cũ" },
         "watchlist_form" => if en { "Symbol | Enter save · Esc cancel" } else { "Mã cổ phiếu | Enter lưu · Esc huỷ" },
+        "modal_input_keys" => if en { "Enter save · Esc cancel" } else { "Enter lưu · Esc huỷ" },
+        "modal_position_keys" => if en { "Tab next · Enter save · Esc cancel" } else { "Tab chuyển · Enter lưu · Esc huỷ" },
+        "modal_delete_keys" => if en { "Y confirm · N / Esc cancel" } else { "Y đồng ý · N / Esc huỷ" },
         "invalid_symbol" => if en { "Enter a valid alphanumeric symbol" } else { "Nhập mã hợp lệ (chữ/số)" },
         "duplicate_symbol" => if en { "Already in watchlist." } else { "Đã có mã này trong watchlist." },
         "watchlist_min_one" => if en { "Keep at least one symbol in watchlist." } else { "Cần giữ ít nhất 1 mã trong watchlist." },
-        "position_form" => if en { "Symbol · Qty · Cost (₫/sh) | Tab next · Enter save" } else { "Mã · Số lượng · Giá vốn (₫/cp) | Tab chuyển · Enter lưu" },
+        "position_form" => if en { "Add / Edit position" } else { "Thêm / Sửa vị thế" },
         "invalid_position" => if en { "Enter a symbol and two positive numbers" } else { "Nhập mã và hai số dương" },
+        "invalid_qty" => if en { "Quantity must be a positive number" } else { "Số lượng phải là số dương" },
+        "invalid_cost" => if en { "Average cost must be a positive number" } else { "Giá vốn phải là số dương" },
+        "invalid_total" => if en { "Total value overflows — check qty and cost" } else { "Tổng giá trị vượt giới hạn — kiểm tra KL và giá vốn" },
+        "active_pane" => if en { "ACTIVE" } else { "ĐANG CHỌN" },
         "duplicate_position" => if en { "Already held. Press E to edit." } else { "Đã có mã này. Nhấn E để sửa." },
         "position_keys" => if en { "A add · E edit · D delete · R refresh · T range · Enter detail · Esc back" } else { "A thêm · E sửa · D xoá · R cập nhật · T kỳ hạn · Enter chi tiết · Esc về" },
         "preview" => if en { "Close (₫)" } else { "Giá đóng cửa (₫)" },
@@ -34,9 +41,9 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
         "holder_role" => if en { "Role / Type" } else { "Vai trò / Loại" },
         "holder_org" => if en { "Organization" } else { "Tổ chức" },
         "holder_founder" => if en { "Founder" } else { "Sáng lập" },
-        "pf_keys" => if en { "j/k scroll · Esc back" } else { "j/k cuộn · Esc về" },
+        "pf_keys" => if en { "j/k scroll · R refresh · Esc back · Q quit" } else { "j/k cuộn · R tải lại · Esc về · Q thoát" },
         "detail_keys" => if en { "F financials · I profile & holders · R refresh · Esc back" } else { "F BCTC · I hồ sơ & cổ đông · R tải lại · Esc về" },
-        "report_keys" => if en { "Financials · VND bn | Q quarterly · Y annual · B Berkshire · Esc back" } else { "BCTC · tỷ ₫ | Q quý · Y năm · B Berkshire · Esc về" },
+        "report_keys" => if en { "1 quarterly · 2/Y annual · T toggle · B Berkshire · R refresh · Esc back · Q quit" } else { "1 quý · 2/Y năm · T đổi kỳ · B Berkshire · R tải lại · Esc về · Q thoát" },
         "no_data" => if en { "No data available" } else { "Không có dữ liệu" },
         "metric" => if en { "Metric" } else { "Chỉ tiêu" },
         "income" => if en { "INCOME STATEMENT" } else { "KẾT QUẢ KINH DOANH" },
@@ -64,7 +71,9 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
         "hints" => if en { "Enter: detail · A/E/D: edit · G: sort · M: market · N: news · S: screener · P: portfolio · L: VI/EN · Q: quit" } else { "Enter: chi tiết · A/E/D: sửa · G: xếp · M: thị trường · N: tin tức · S: lọc · P: danh mục · L: VI/EN · Q: thoát" },
         "screener_title" => if en { "Berkshire Screener (watchlist + top movers)" } else { "Bộ lọc Berkshire (watchlist + top biến động)" },
         "screener_none" => if en { "No symbols match the filters" } else { "Không mã nào khớp bộ lọc" },
-        "screener_hint" => if en { "1-7: toggle filter · G: sort · R: refresh · Enter: detail · Esc: back" } else { "1-7: lọc · G: xếp · R: làm mới · Enter: chi tiết · Esc: về" },
+        "screener_clear" => if en { "Press C to clear filters" } else { "Nhấn C để xoá bộ lọc" },
+        "screener_empty_loading" => if en { "Loading universe…" } else { "Đang tải danh sách mã…" },
+        "screener_hint" => if en { "1-7: toggle filter · C: clear · G: sort · R: refresh · Enter: detail · Esc: back" } else { "1-7: lọc · C: xoá lọc · G: xếp · R: làm mới · Enter: chi tiết · Esc: về" },
         "filter_pe" => if en { "P/E < industry" } else { "P/E < ngành" },
         "filter_pb" => if en { "P/B < industry" } else { "P/B < ngành" },
         "filter_ma50" => if en { "Above MA50" } else { "Trên MA50" },
@@ -161,7 +170,7 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
         "sec_industries" => if en { "Top industry moves (5)" } else { "Ngành biến động mạnh (top 5)" },
         "col_industry" => if en { "Industry" } else { "Ngành" },
         "col_index" => if en { "Index" } else { "Chỉ số" },
-        "refresh_hint" => if en { "R: refresh · Enter: detail · Esc: back" } else { "R: làm mới · Enter: chi tiết · Esc: về" },
+        "refresh_hint" => if en { "R: refresh · Enter: mover detail · N: news · Esc: back" } else { "R: làm mới · Enter: chi tiết mã · N: tin tức · Esc: về" },
         "mkt_news_title" => if en { "Market News (VnEconomy / TCCT)" } else { "Tin tức thị trường (VnEconomy / TCCT)" },
         "mkt_news_page" => if en { "Page" } else { "Trang" },
         "mkt_news_list" => if en { "Headlines" } else { "Danh sách tin" },
@@ -231,9 +240,28 @@ pub fn fmt_status(lang: &str, phase: &str, last_update: Option<&str>, last_date:
 
 pub fn fmt_confirm_delete(lang: &str, symbol: &str) -> String {
     if lang == "en" {
-        format!("Remove {symbol}?  Y yes · Esc cancel")
+        format!("Remove {symbol}?")
     } else {
-        format!("Xoá {symbol}?  Y đồng ý · Esc huỷ")
+        format!("Xoá {symbol}?")
+    }
+}
+
+pub fn fmt_confirm_position_delete(lang: &str, symbol: &str, qty: f64, avg_cost: f64) -> String {
+    let total = qty * avg_cost;
+    if lang == "en" {
+        format!(
+            "Remove {symbol}? ({} sh @ {} ₫ = {} ₫)",
+            fmt_vnd(qty),
+            fmt_vnd(avg_cost),
+            fmt_vnd(total)
+        )
+    } else {
+        format!(
+            "Xoá {symbol}? ({} cp @ {} ₫ = {} ₫)",
+            fmt_vnd(qty),
+            fmt_vnd(avg_cost),
+            fmt_vnd(total)
+        )
     }
 }
 
