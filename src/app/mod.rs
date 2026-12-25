@@ -3,7 +3,7 @@ mod keys;
 mod loaders;
 
 use crate::alerts::AlertEngine;
-use crate::berkshire::BerkshireScore;
+use crate::berkshire::{BerkshireScore, Pillar};
 use crate::config::{load_portfolio, Config, Holding};
 use crate::feed::market_phase;
 use crate::fireant::{
@@ -110,7 +110,7 @@ pub struct ScreenerState {
     pub snapshots: Vec<SignalSnapshot>,
     pub berkshire_scores: HashMap<String, BerkshireScore>,
     pub total_universe: usize,
-    pub filters: [bool; 5],
+    pub filters: [bool; 7],
     pub sort_by_berkshire: bool,
     pub selected: usize,
 }
@@ -310,7 +310,10 @@ impl App {
             detail: DetailState::default(),
             financials: FinancialsState::default(),
             market: MarketState::default(),
-            screener: ScreenerState::default(),
+            screener: ScreenerState {
+                sort_by_berkshire: true,
+                ..Default::default()
+            },
             news: NewsState {
                 page: 1,
                 total_pages: 1,
@@ -392,19 +395,29 @@ impl App {
             .snapshots
             .iter()
             .filter(|s| {
-                let pass_signals = self.screener.filters[..4]
-                    .iter()
-                    .enumerate()
-                    .all(|(i, &on)| !on || crate::signals::matches_filter(s, i));
-                let pass_bk = !self.screener.filters[4]
-                    || self
-                        .screener
-                        .berkshire_scores
-                        .get(&s.symbol)
-                        .and_then(|b| b.score)
+                let bk = self.screener.berkshire_scores.get(&s.symbol);
+                let f = &self.screener.filters;
+                let ok_bk = !f[0]
+                    || bk.and_then(|b| b.score).map(|sc| sc >= 70).unwrap_or(false);
+                let ok_moat = !f[1]
+                    || bk
+                        .and_then(|b| b.pillar_score(Pillar::Moat))
+                        .map(|sc| sc >= 75)
+                        .unwrap_or(false);
+                let ok_safe = !f[2] || bk.map(|b| b.red_flags.is_empty()).unwrap_or(false);
+                let ok_val = !f[3]
+                    || bk
+                        .and_then(|b| b.pillar_score(Pillar::Valuation))
+                        .map(|sc| sc >= 65)
+                        .unwrap_or(false);
+                let ok_cap = !f[4]
+                    || bk
+                        .and_then(|b| b.pillar_score(Pillar::CapitalAllocation))
                         .map(|sc| sc >= 70)
                         .unwrap_or(false);
-                pass_signals && pass_bk
+                let ok_ma50 = !f[5] || s.above_ma50 == Some(true);
+                let ok_flow = !f[6] || s.foreign_streak >= 3;
+                ok_bk && ok_moat && ok_safe && ok_val && ok_cap && ok_ma50 && ok_flow
             })
             .collect();
         if self.screener.sort_by_berkshire {

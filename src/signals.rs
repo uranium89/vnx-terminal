@@ -78,7 +78,6 @@ pub struct SignalSnapshot {
     pub above_ma50: Option<bool>,
     pub dist_52w_pct: Option<f64>,
     pub foreign_streak: i32,
-    pub prop_net: Option<f64>,
 }
 
 pub fn evaluate(
@@ -93,7 +92,6 @@ pub fn evaluate(
         (Some(l), Some(m)) => Some(l > m),
         _ => None,
     };
-    let prop_net = rows.iter().rev().find_map(|r| r.prop_net);
     SignalSnapshot {
         symbol: symbol.to_string(),
         pe_ratio: relative(indicators.get("P/E")),
@@ -101,19 +99,6 @@ pub fn evaluate(
         above_ma50,
         dist_52w_pct: dist_from_52w_high(rows),
         foreign_streak: foreign_net_streak(rows),
-        prop_net,
-    }
-}
-
-pub const FILTER_KEYS: [&str; 4] = ["filter_pe", "filter_pb", "filter_ma50", "filter_streak"];
-
-pub fn matches_filter(snap: &SignalSnapshot, idx: usize) -> bool {
-    match idx {
-        0 => snap.pe_ratio.map(|r| r < 1.0).unwrap_or(false),
-        1 => snap.pb_ratio.map(|r| r < 1.0).unwrap_or(false),
-        2 => snap.above_ma50 == Some(true),
-        3 => snap.foreign_streak >= 3,
-        _ => true,
     }
 }
 

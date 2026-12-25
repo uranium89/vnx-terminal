@@ -63,6 +63,27 @@ pub struct BerkshireScore {
     pub red_flags: Vec<(&'static str, String)>,
 }
 
+impl BerkshireScore {
+    /// Normalized 0..=100 score for a single Berkshire pillar across available criteria.
+    pub fn pillar_score(&self, pillar: Pillar) -> Option<u8> {
+        let mut earned = 0u32;
+        let mut max_pts = 0u32;
+        for c in &self.criteria {
+            if c.pillar == pillar {
+                if let Some(pts) = c.grade.points() {
+                    earned += pts;
+                    max_pts += 2;
+                }
+            }
+        }
+        if max_pts > 0 {
+            Some(((earned as f64 / max_pts as f64) * 100.0).round() as u8)
+        } else {
+            None
+        }
+    }
+}
+
 /// Detect whether annual financial statements belong to a bank / financial institution.
 /// Uses FireAnt's authoritative `financialValues.CompanyType` ("Bank", "Securities", "Insurance")
 /// first, then falls back to bank-specific keys (`DepositOfCustomer`, `CustomerLoan`, `NIM`,
@@ -966,6 +987,10 @@ mod tests {
         let bk = evaluate_berkshire(&inds, &fund, &financials, &divs);
         assert_eq!(bk.company_type, CompanyType::NonFinancial);
         assert!(bk.score.unwrap() >= 90, "score was {:?}", bk.score);
+        assert!(bk.pillar_score(Pillar::Moat).unwrap() >= 90);
+        assert!(bk.pillar_score(Pillar::Health).unwrap() >= 90);
+        assert!(bk.pillar_score(Pillar::Valuation).unwrap() >= 90);
+        assert!(bk.pillar_score(Pillar::CapitalAllocation).unwrap() >= 90);
         assert!(bk.red_flags.is_empty());
     }
 
