@@ -65,14 +65,28 @@ pub struct BerkshireScore {
 }
 
 /// Detect whether annual financial statements belong to a bank / financial institution.
+/// Checks non-zero values rather than key presence, because FireAnt may emit
+/// `NetSale: 0` or `GrossProfit: 0` alongside `NetInterestIncome` for banks.
 pub fn detect_company_type(periods: &[FinancialPeriod]) -> CompanyType {
-    let has_nii = periods
+    let nii_sum: f64 = periods
         .iter()
-        .any(|p| p.values.contains_key("NetInterestIncome"));
-    let has_gross = periods
+        .filter_map(|p| p.values.get("NetInterestIncome"))
+        .map(|v| v.abs())
+        .sum();
+    let sales_sum: f64 = periods
         .iter()
-        .any(|p| p.values.contains_key("GrossProfit") || p.values.contains_key("NetSale"));
-    if has_nii && !has_gross {
+        .filter_map(|p| {
+            let ns = p.values.get("NetSale").copied().unwrap_or(0.0).abs();
+            let gp = p.values.get("GrossProfit").copied().unwrap_or(0.0).abs();
+            let m = ns.max(gp);
+            if m > 0.0 {
+                Some(m)
+            } else {
+                None
+            }
+        })
+        .sum();
+    if nii_sum > 0.0 && (sales_sum == 0.0 || nii_sum >= sales_sum) {
         CompanyType::Bank
     } else {
         CompanyType::NonFinancial
@@ -837,6 +851,27 @@ mod tests {
         assert!(bk.criteria.iter().all(|c| c.key != "bk_de" && c.key != "bk_ocf_ni"));
         assert!(bk.criteria.iter().any(|c| c.key == "bk_eq_assets"));
         assert!(bk.score.unwrap() >= 60);
+    }
+
+    #[test]
+    fn test_bank_with_zero_sales_keys_not_flagged_high_debt() {
+        // FireAnt can emit NetSale: 0 / GrossProfit: 0 alongside NetInterestIncome for banks
+        let financials = vec![period(
+            2024,
+            &[
+                ("NetInterestIncome", 60.0),
+                ("NetSale", 0.0),
+                ("GrossProfit", 0.0),
+                ("ProfitAfterTax", 26.0),
+                ("TotalAsset", 1085.0),
+                ("TotalDebt", 985.0),
+                ("TotalStockHolderEquity", 100.0),
+            ],
+        )];
+        let bk = evaluate_berkshire(&HashMap::new(), &Fundamental::default(), &financials, &[]);
+        assert_eq!(bk.company_type, CompanyType::Bank);
+        assert!(bk.red_flags.iter().all(|(k, _)| *k != "bk_rf_high_debt"));
+        assert!(bk.criteria.iter().all(|c| c.key != "bk_de"));
     }
 
     #[test]
