@@ -13,11 +13,20 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     let s = &app.screener;
     let (header_area, body_area, footer_area) = split_header_body_footer(area, 2, 2);
 
+    let sort_lbl = if s.sort_by_berkshire {
+        tr(lang, "sort_bk")
+    } else {
+        tr(lang, "sort_name")
+    };
     let title = if s.loading {
-        format!(" {} · {}", tr(lang, "screener_title"), tr(lang, "loading"))
+        format!(
+            " {} · {sort_lbl} · {}",
+            tr(lang, "screener_title"),
+            tr(lang, "loading")
+        )
     } else {
         format!(
-            " {}  ·  {} / {}",
+            " {}  ·  {} / {}  ·  {sort_lbl}",
             tr(lang, "screener_title"),
             s.snapshots.len(),
             s.total_universe
@@ -38,9 +47,14 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         .constraints([Constraint::Length(3), Constraint::Min(6)])
         .split(body_area);
 
-    // Filter bar (toggle with keys 1-4)
+    // Filter bar (toggle with keys 1-5)
     let mut filter_spans = Vec::new();
-    for (i, key) in FILTER_KEYS.iter().enumerate() {
+    let all_filters: Vec<&str> = FILTER_KEYS
+        .iter()
+        .copied()
+        .chain(std::iter::once("filter_berkshire"))
+        .collect();
+    for (i, key) in all_filters.iter().enumerate() {
         let on = s.filters[i];
         let mark = if on { "☑" } else { "☐" };
         let style = if on {
@@ -104,9 +118,29 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
                     .prop_net
                     .map(|v| format!("{:+.1}", v / 1e9))
                     .unwrap_or_else(|| tr(lang, "na").to_string());
+                let bk_cell = match s
+                    .berkshire_scores
+                    .get(&snap.symbol)
+                    .and_then(|b| b.score)
+                {
+                    Some(sc) => {
+                        let color = if sc >= 70 {
+                            Color::Green
+                        } else if sc >= 50 {
+                            Color::Yellow
+                        } else {
+                            Color::Red
+                        };
+                        Cell::from(format!("{sc}")).style(
+                            Style::default().fg(color).add_modifier(Modifier::BOLD),
+                        )
+                    }
+                    None => Cell::from(tr(lang, "na")),
+                };
                 Row::new(vec![
                     Cell::from(snap.symbol.as_str())
                         .style(Style::default().add_modifier(Modifier::BOLD)),
+                    bk_cell,
                     ratio_cell(snap.pe_ratio),
                     ratio_cell(snap.pb_ratio),
                     ma,
@@ -123,6 +157,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         rows,
         [
             Constraint::Length(10),
+            Constraint::Length(6),
             Constraint::Length(10),
             Constraint::Length(10),
             Constraint::Length(8),
@@ -133,6 +168,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     )
     .header(Row::new(vec![
         Cell::from(tr(lang, "col_symbol")).style(Style::default().fg(Color::Cyan)),
+        Cell::from("BK").style(Style::default().fg(Color::Cyan)),
         Cell::from("P/E").style(Style::default().fg(Color::Cyan)),
         Cell::from("P/B").style(Style::default().fg(Color::Cyan)),
         Cell::from("MA50").style(Style::default().fg(Color::Cyan)),

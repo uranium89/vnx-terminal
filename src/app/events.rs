@@ -1,4 +1,5 @@
 use super::{App, AppEvent, DetailPart, MarketPart, ScreenerPart};
+use crate::berkshire::evaluate_berkshire;
 use crate::feed::now_hhmmss_vn;
 use crate::i18n::fmt_alert_fired;
 use crate::signals::evaluate;
@@ -52,7 +53,18 @@ impl App {
                 match part {
                     DetailPart::Symbol(Ok(v)) => self.detail.info = v,
                     DetailPart::Symbol(Err(e)) => self.detail.errors.push(e),
-                    DetailPart::Fundamental(Ok(v)) => self.detail.fund = v,
+                    DetailPart::Fundamental(Ok(v)) => {
+                        self.detail.fund = v;
+                        if !self.detail.financials_y.is_empty() || !self.detail.indicators.is_empty()
+                        {
+                            self.detail.berkshire = Some(evaluate_berkshire(
+                                &self.detail.indicators,
+                                &self.detail.fund,
+                                &self.detail.financials_y,
+                                &self.detail.dividends,
+                            ));
+                        }
+                    }
                     DetailPart::Fundamental(Err(e)) => self.detail.errors.push(e),
                     DetailPart::Indicators(Ok(v)) => {
                         self.detail.indicators = v;
@@ -63,10 +75,40 @@ impl App {
                                 &self.detail.rows,
                             ));
                         }
+                        if !self.detail.financials_y.is_empty() || !self.detail.indicators.is_empty()
+                        {
+                            self.detail.berkshire = Some(evaluate_berkshire(
+                                &self.detail.indicators,
+                                &self.detail.fund,
+                                &self.detail.financials_y,
+                                &self.detail.dividends,
+                            ));
+                        }
                     }
                     DetailPart::Indicators(Err(e)) => self.detail.errors.push(e),
-                    DetailPart::Dividends(Ok(v)) => self.detail.dividends = v,
+                    DetailPart::Dividends(Ok(v)) => {
+                        self.detail.dividends = v;
+                        if !self.detail.financials_y.is_empty() || !self.detail.indicators.is_empty()
+                        {
+                            self.detail.berkshire = Some(evaluate_berkshire(
+                                &self.detail.indicators,
+                                &self.detail.fund,
+                                &self.detail.financials_y,
+                                &self.detail.dividends,
+                            ));
+                        }
+                    }
                     DetailPart::Dividends(Err(e)) => self.detail.errors.push(e),
+                    DetailPart::FinancialsY(Ok(v)) => {
+                        self.detail.financials_y = v;
+                        self.detail.berkshire = Some(evaluate_berkshire(
+                            &self.detail.indicators,
+                            &self.detail.fund,
+                            &self.detail.financials_y,
+                            &self.detail.dividends,
+                        ));
+                    }
+                    DetailPart::FinancialsY(Err(e)) => self.detail.errors.push(e),
                     DetailPart::Posts(Ok(v)) => self.detail.posts = v,
                     DetailPart::Posts(Err(e)) => self.detail.errors.push(e),
                     DetailPart::History(Ok(v)) => {
@@ -168,16 +210,21 @@ impl App {
                     ScreenerPart::Universe { total } => {
                         self.screener.total_universe = total;
                     }
-                    ScreenerPart::Item(snap) => {
+                    ScreenerPart::Item {
+                        snapshot,
+                        berkshire,
+                    } => {
+                        let sym = snapshot.symbol.clone();
+                        self.screener.berkshire_scores.insert(sym.clone(), berkshire);
                         if let Some(existing) = self
                             .screener
                             .snapshots
                             .iter_mut()
-                            .find(|s| s.symbol == snap.symbol)
+                            .find(|s| s.symbol == sym)
                         {
-                            *existing = snap;
+                            *existing = snapshot;
                         } else {
-                            self.screener.snapshots.push(snap);
+                            self.screener.snapshots.push(snapshot);
                             self.screener
                                 .snapshots
                                 .sort_by(|a, b| a.symbol.cmp(&b.symbol));
