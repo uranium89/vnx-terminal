@@ -787,7 +787,7 @@ impl FireAntClient {
             log_timing(&format!("financials:{sym}:{period}"), started, true);
             return Ok(hit);
         }
-        let params = [("type", period.to_string()), ("count", "4".to_string())];
+        let params = [("type", period.to_string()), ("count", "5".to_string())];
         let val = self
             .get_json(&format!("/symbols/{sym}/financial-data"), &params)
             .await?;
