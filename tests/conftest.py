@@ -50,6 +50,12 @@ class FakeClient:
             for i in range(10)
         ]
 
+    async def get_posts(self, symbol, limit=20):
+        return [
+            {"id": 2, "author": "CafeF", "title": "FPT đề xuất cổ tức tiền 2.000đ/cp", "date": "2026-12-25 09:15"},
+            {"id": 1, "author": "Nhà đầu tư A", "title": "FPT_test nhận thầu dự án AI", "date": "2026-12-24 17:40"},
+        ]
+
     async def aclose(self):
         pass
 

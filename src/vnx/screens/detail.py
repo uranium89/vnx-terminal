@@ -6,7 +6,7 @@ from textual import work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
-from textual.widgets import Static
+from textual.widgets import DataTable, Static
 from textual_plotext import PlotextPlot
 
 from ..i18n import current_lang, t
@@ -32,11 +32,21 @@ class DetailScreen(Screen):
                 with Vertical(id="d-charts"):
                     yield PlotextPlot(id="d-chart")
                     yield PlotextPlot(id="d-vol")
+            yield DataTable(id="d-news", cursor_type="none")
             yield Static(t("disclaimer"), id="d-footer")
 
     def on_screen_resume(self) -> None:
         self._refresh_texts()
+        self._build_news_table()
         self._load()
+
+    def _build_news_table(self) -> None:
+        table = self.query_one("#d-news", DataTable)
+        table.clear(columns=True)
+        table.add_column(t("col_time"), key="time", width=17)
+        table.add_column(t("col_author"), key="author", width=18)
+        table.add_column(t("col_headline"), key="headline")
+        table.display = False
 
     def _refresh_texts(self) -> None:
         """Re-render on language toggle (re-runs the load worker)."""
@@ -53,6 +63,7 @@ class DetailScreen(Screen):
         ind: dict[str, dict] = {}
         divs: list[dict] = []
         rows: list[dict] = []
+        posts: list[dict] = []
         errors: list[str] = []
 
         async def safe(what: str, coro, sink) -> None:
@@ -70,6 +81,7 @@ class DetailScreen(Screen):
         await safe(self.symbol, client.get_fundamental(self.symbol), fund)
         await safe(self.symbol, client.get_indicators(self.symbol), ind)
         await safe(self.symbol, client.get_dividends(self.symbol), divs)
+        await safe(self.symbol, client.get_posts(self.symbol), posts)
         await safe(self.symbol, client.get_history_rows(self.symbol, days=365), rows)
 
         name = sym_info.get("name") or self.symbol
@@ -151,6 +163,13 @@ class DetailScreen(Screen):
             vol_plt.bar(vols)
             vol_plt.xticks(ticks, labels)
             vol_plt.title(t("chart_volume"))
+
+        news = self.query_one("#d-news", DataTable)
+        if posts:
+            for post in posts:
+                snippet = post["title"][:70] + ("…" if len(post["title"]) > 70 else "")
+                news.add_row(post["date"], post["author"][:18], snippet, key=str(post["id"]))
+            news.display = True
 
         self.header_text = header
         self.info_text = info
