@@ -18,10 +18,11 @@ from .screens.watchlist import WatchlistScreen
 class VnxApp(App):
     CSS = """
     #board { height: 1fr; }
+    #banner { dock: top; height: auto; padding: 0 1; background: $warning-darken-2; }
     #status { dock: bottom; height: auto; padding: 0 1; background: $panel; }
     """
 
-    BINDINGS = [("q", "quit", "Quit")]
+    BINDINGS = [("q", "quit", "Quit"), ("l", "toggle_language", "Language")]
 
     def __init__(
         self,
@@ -39,6 +40,7 @@ class VnxApp(App):
         self.phase: str = "closed"
         self.last_update: str | None = None  # HH:MM:SS of last refresh
         self.last_session_date: str | None = None
+        self.net_error: bool = False
         self._feed_task: asyncio.Task | None = None
 
     def on_mount(self) -> None:
@@ -58,6 +60,7 @@ class VnxApp(App):
     # ---- feed callbacks (same event loop, mutate state only) -------------
 
     def _on_quote(self, quote: Quote) -> None:
+        self.net_error = False
         self.failed[quote.symbol] = False
         self.quotes[quote.symbol] = quote
         self.last_session_date = quote.date
@@ -65,9 +68,20 @@ class VnxApp(App):
 
     def _on_error(self, symbol: str, exc: Exception) -> None:
         self.failed[symbol] = True
+        if all(self.failed.get(s) for s in self.config.watchlist):
+            self.net_error = True
 
     def _on_phase(self, phase: str) -> None:
         self.phase = phase
+
+    def action_toggle_language(self) -> None:
+        self.config.language = "en" if self.config.language == "vi" else "vi"
+        self.config.save()
+        i18n.set_lang(self.config.language)
+        for screen in self.screen_stack:
+            refresh = getattr(screen, "_refresh_texts", None)
+            if refresh:
+                refresh()
 
     async def on_unmount(self) -> None:
         if self._feed_task:

@@ -35,7 +35,14 @@ class DetailScreen(Screen):
             yield Static(t("disclaimer"), id="d-footer")
 
     def on_screen_resume(self) -> None:
+        self._refresh_texts()
+        self._load()
+
+    def _refresh_texts(self) -> None:
+        """Re-render on language toggle (re-runs the load worker)."""
         self.query_one("#d-footer", Static).update(t("disclaimer"))
+        self.header_text = None
+        self.info_text = None
         self._load()
 
     @work(exclusive=True)
