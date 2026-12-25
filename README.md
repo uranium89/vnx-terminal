@@ -8,6 +8,24 @@ Dữ liệu: [FireAnt API](https://restv2.fireant.vn/swagger/docs/v1) (anonymous
 
 ## Cài đặt & chạy
 
+### Cài đặt nhanh từ Release (macOS / Ubuntu / Windows)
+
+**macOS (Intel & Apple Silicon) / Ubuntu (x86_64):**
+```bash
+curl -fsSL https://raw.githubusercontent.com/uranium89/vnx-terminal/main/scripts/install.sh | bash
+vnx
+```
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/uranium89/vnx-terminal/main/scripts/install.ps1 | iex
+vnx
+```
+
+Hoặc tải file nén + `checksums.sha256` trực tiếp tại [GitHub Releases](https://github.com/uranium89/vnx-terminal/releases).
+
+### Build từ mã nguồn
+
 Yêu cầu: Rust toolchain (`rustc` + `cargo`).
 
 ```bash
