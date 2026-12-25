@@ -135,6 +135,7 @@ pub struct Post {
 pub struct FinancialPeriod {
     pub year: i64,
     pub quarter: i64,
+    pub company_type: Option<String>,
     pub values: HashMap<String, f64>,
 }
 
@@ -892,7 +893,13 @@ impl FireAntClient {
                 };
                 let quarter = item.get("quarter").and_then(|v| v.as_i64()).unwrap_or(0);
                 let mut values = HashMap::new();
+                let mut company_type = None;
                 if let Some(obj) = item.get("financialValues").and_then(|v| v.as_object()) {
+                    company_type = obj
+                        .get("CompanyType")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty());
                     for (k, v) in obj {
                         if let Some(f) = v.as_f64() {
                             values.insert(k.clone(), f);
@@ -902,6 +909,7 @@ impl FireAntClient {
                 out.push(FinancialPeriod {
                     year,
                     quarter,
+                    company_type,
                     values,
                 });
             }
