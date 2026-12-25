@@ -212,7 +212,7 @@ pub fn save_portfolio_to(path: &Path, holdings: &[Holding]) -> Result<()> {
     let mut rows: Vec<serde_yaml::Value> = Vec::new();
 
     if let Some(existing_seq) = raw
-        .get(&serde_yaml::Value::String("holdings".into()))
+        .get(serde_yaml::Value::String("holdings".into()))
         .and_then(|v| v.as_sequence())
     {
         for item in existing_seq {

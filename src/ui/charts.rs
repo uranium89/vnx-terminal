@@ -339,11 +339,7 @@ impl<'a> Widget for CandlestickChart<'a> {
         // Subtle horizontal grid + Y-axis labels
         let y_ticks = (plot_h / 3).clamp(2, 5);
         for t in 0..=y_ticks {
-            let row_idx = if y_ticks == 0 {
-                0
-            } else {
-                t * (plot_h - 1) / y_ticks
-            };
+            let row_idx = (t * (plot_h - 1)).checked_div(y_ticks).unwrap_or(0);
             let price = hi - (row_idx as f64 / (plot_h.max(1) - 1).max(1) as f64) * total_span;
             let y = inner.y + row_idx as u16;
             for x in inner.x..inner.x + plot_w as u16 {

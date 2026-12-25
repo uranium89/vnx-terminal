@@ -3,6 +3,7 @@ name = "vnx"
 version = "0.1.0"
 edition = "2021"
 description = "Vietnamese equities terminal UI powered by ratatui and FireAnt"
+license = "MIT"
 
 [[bin]]
 name = "vnx"
