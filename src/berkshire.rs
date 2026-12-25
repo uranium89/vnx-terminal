@@ -64,32 +64,44 @@ pub struct BerkshireScore {
 }
 
 /// Detect whether annual financial statements belong to a bank / financial institution.
-/// Checks non-zero values rather than key presence, because FireAnt may emit
-/// `NetSale: 0` or `GrossProfit: 0` alongside `NetInterestIncome` for banks.
+/// Uses FireAnt's authoritative `financialValues.CompanyType` ("Bank", "Securities", "Insurance")
+/// first, then falls back to bank-specific keys (`DepositOfCustomer`, `CustomerLoan`, `NIM`,
+/// `NPLToLoan`, `LDR`, `CAR`, `ProfitAfterIncomeTaxOfBank`, or `NetInterestIncome`).
+/// Note: FireAnt synthesizes `NetSale` (> NII) and `GrossProfit` even for banks like ACB/VCB.
 pub fn detect_company_type(periods: &[FinancialPeriod]) -> CompanyType {
-    let nii_sum: f64 = periods
-        .iter()
-        .filter_map(|p| p.values.get("NetInterestIncome"))
-        .map(|v| v.abs())
-        .sum();
-    let sales_sum: f64 = periods
-        .iter()
-        .filter_map(|p| {
-            let ns = p.values.get("NetSale").copied().unwrap_or(0.0).abs();
-            let gp = p.values.get("GrossProfit").copied().unwrap_or(0.0).abs();
-            let m = ns.max(gp);
-            if m > 0.0 {
-                Some(m)
-            } else {
-                None
+    const BANK_KEYS: &[&str] = &[
+        "DepositOfCustomer",
+        "CustomerLoan",
+        "NIM",
+        "NPLToLoan",
+        "LDR",
+        "CAR",
+        "ProfitAfterIncomeTaxOfBank",
+    ];
+    for p in periods {
+        if let Some(ct) = p.company_type.as_deref() {
+            let lower = ct.to_ascii_lowercase();
+            if matches!(lower.as_str(), "bank" | "securities" | "insurance") {
+                return CompanyType::Bank;
             }
-        })
-        .sum();
-    if nii_sum > 0.0 && (sales_sum == 0.0 || nii_sum >= sales_sum) {
-        CompanyType::Bank
-    } else {
-        CompanyType::NonFinancial
+            if lower == "general" {
+                return CompanyType::NonFinancial;
+            }
+        }
     }
+    if periods
+        .iter()
+        .any(|p| BANK_KEYS.iter().any(|k| p.values.contains_key(*k)))
+    {
+        return CompanyType::Bank;
+    }
+    if periods
+        .iter()
+        .any(|p| p.values.get("NetInterestIncome").copied().unwrap_or(0.0).abs() > 0.0)
+    {
+        return CompanyType::Bank;
+    }
+    CompanyType::NonFinancial
 }
 
 fn cagr(oldest: f64, newest: f64, years: usize) -> Option<f64> {
@@ -731,6 +743,7 @@ mod tests {
         FinancialPeriod {
             year,
             quarter: 0,
+            company_type: None,
             values: pairs.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
         }
     }
@@ -849,6 +862,30 @@ mod tests {
         assert!(bk.criteria.iter().all(|c| c.key != "bk_de" && c.key != "bk_ocf_ni"));
         assert!(bk.criteria.iter().any(|c| c.key == "bk_eq_assets"));
         assert!(bk.score.unwrap() >= 60);
+    }
+
+    #[test]
+    fn test_bank_with_synthesized_netsale_greater_than_nii() {
+        // Real VCB/ACB FireAnt payload: NetSale is ~2x NII and GrossProfit > NII
+        let mut p = period(
+            2025,
+            &[
+                ("NetInterestIncome", 58_771.0),
+                ("NetSale", 117_071.0),
+                ("GrossProfit", 62_241.0),
+                ("ProfitAfterTax", 33_000.0),
+                ("TotalAsset", 2_442_279.0),
+                ("TotalDebt", 2_217_720.0),
+                ("TotalStockHolderEquity", 224_558.0),
+                ("DepositOfCustomer", 1_500_000.0),
+                ("CustomerLoan", 1_400_000.0),
+            ],
+        );
+        p.company_type = Some("Bank".to_string());
+        let bk = evaluate_berkshire(&HashMap::new(), &Fundamental::default(), &[p], &[]);
+        assert_eq!(bk.company_type, CompanyType::Bank);
+        assert!(bk.red_flags.iter().all(|(k, _)| *k != "bk_rf_high_debt"));
+        assert!(bk.criteria.iter().all(|c| c.key != "bk_de"));
     }
 
     #[test]
