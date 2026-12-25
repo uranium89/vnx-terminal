@@ -6,6 +6,13 @@
 
 Decisions already made (don't re-litigate): Textual + httpx + plotext + pandas; uv + single `vnx` package, entry command `vnx`; config in `~/.config/vnx/`; no database (YAML config only); bilingual vi (default) / en via string tables from day one; FireAnt as the only data source behind a thin `LiveFeed` interface so a socket can replace polling later.
 
+## Commands (verified)
+
+- `uv sync` — install dependencies
+- `uv run vnx` — launch the TUI (reads `~/.config/vnx/config.yaml`, auto-created on first run)
+- `uv run pytest` — full suite (currently 20 tests); runs offline, never hits the network
+- Workflow: every issue ships as its own branch → PR (`Closes #N`) → squash-merge → branch deleted. Never merge with a red suite — `uv run pytest | tail` swallows the exit code; check `echo $?` or run without a pipe.
+
 ## Verified FireAnt API facts (probed live, 2026-12-25)
 
 - Spec: `https://restv2.fireant.vn/swagger/docs/v1` (same spec as `api.fireant.vn`). **Plain HTTP clients get 404 — requests must send a browser `User-Agent`.**
