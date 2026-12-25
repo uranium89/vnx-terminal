@@ -12,6 +12,7 @@ Verified API facts baked in here (see AGENTS.md):
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import html as html_mod
 from dataclasses import dataclass
@@ -57,6 +58,7 @@ def _convert_quote(row: dict) -> dict:
         "foreign_buy_value": float(row.get("buyForeignValue") or 0),
         "foreign_sell_value": float(row.get("sellForeignValue") or 0),
         "adj_ratio": float(row.get("adjRatio") or 1),
+        "prop_net": (float(row["propTradingNetValue"]) if row.get("propTradingNetValue") is not None else None),
     }
     for f in _PRICE_FIELDS:
         out[f.removeprefix("price").lower()] = float(row.get(f) or 0) * unit
@@ -121,16 +123,28 @@ class FireAntClient:
         return await self._get(f"/symbols/{symbol.upper()}")
 
     async def get_history_rows(self, symbol: str, days: int = 365) -> list[dict]:
-        """Raw converted rows, oldest first, covering the last `days` days."""
+        """Converted daily rows, oldest first, covering the last `days` days.
+
+        The endpoint returns at most 20 rows per call (verified live), so we
+        walk backwards in ~28-calendar-day windows and stitch the result.
+        """
         end = today_vn()
         start = end - dt.timedelta(days=days)
-        data = await self._get(
-            f"/symbols/{symbol.upper()}/historical-quotes",
-            params={"startDate": start.isoformat(), "endDate": end.isoformat()},
-        )
-        rows = [_convert_quote(r) for r in data]
-        rows.sort(key=lambda r: r["date"])
-        return rows
+        window = dt.timedelta(days=27)  # inclusive span of 28 days = max 20 weekdays, under the cap
+        cursor_end = end
+        merged: dict[str, dict] = {}
+        while cursor_end >= start:
+            cursor_start = max(start, cursor_end - window)
+            data = await self._get(
+                f"/symbols/{symbol.upper()}/historical-quotes",
+                params={"startDate": cursor_start.isoformat(), "endDate": cursor_end.isoformat()},
+            )
+            for row in data if isinstance(data, list) else []:
+                converted = _convert_quote(row)
+                merged[converted["date"]] = converted
+            cursor_end = cursor_start - dt.timedelta(days=1)
+            await asyncio.sleep(0.05)  # be polite across the 1y chart's ~13 calls
+        return [merged[date] for date in sorted(merged)]
 
     async def get_last_quote(self, symbol: str) -> Quote:
         """Most recent session row (today's while the market runs)."""
