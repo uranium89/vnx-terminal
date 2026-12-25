@@ -8,6 +8,7 @@ use crate::fireant::{
 use crate::i18n::{fmt_alert_fired, tr};
 use crate::signals::{evaluate, SignalSnapshot};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use futures::stream::{self, StreamExt};
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -58,6 +59,7 @@ pub struct Toast {
 pub struct DetailState {
     pub symbol: String,
     pub loading: bool,
+    pub pending_parts: u8,
     pub info: SymbolInfo,
     pub fund: Fundamental,
     pub indicators: HashMap<String, Indicator>,
@@ -81,6 +83,7 @@ pub struct FinancialsState {
 #[derive(Debug, Default)]
 pub struct MarketState {
     pub loading: bool,
+    pub pending_parts: usize,
     pub indices: Vec<(String, Option<Quote>)>,
     pub movers: Vec<(String, Option<Quote>)>,
     pub industries: Vec<IndustrySnapshot>,
@@ -98,6 +101,40 @@ pub struct ScreenerState {
 }
 
 #[derive(Debug)]
+pub enum DetailPart {
+    Symbol(Result<SymbolInfo, String>),
+    Fundamental(Result<Fundamental, String>),
+    Indicators(Result<HashMap<String, Indicator>, String>),
+    Dividends(Result<Vec<Dividend>, String>),
+    Posts(Result<Vec<Post>, String>),
+    History(Result<Vec<HistoryRow>, String>),
+}
+
+#[derive(Debug)]
+pub enum MarketPart {
+    Index {
+        symbol: String,
+        quote: Option<Quote>,
+    },
+    Industries(Result<Vec<IndustrySnapshot>, String>),
+    MoversList {
+        symbols: Vec<String>,
+        error: Option<String>,
+    },
+    MoverQuote {
+        symbol: String,
+        quote: Option<Quote>,
+    },
+}
+
+#[derive(Debug)]
+pub enum ScreenerPart {
+    Universe { total: usize },
+    Item(SignalSnapshot),
+    Done,
+}
+
+#[derive(Debug)]
 pub enum AppEvent {
     Quote(Quote),
     QuoteError(String),
@@ -106,7 +143,11 @@ pub enum AppEvent {
         symbol: String,
         rows: Vec<HistoryRow>,
     },
-    DetailLoaded(DetailState),
+    DetailPart {
+        req_id: u64,
+        symbol: String,
+        part: DetailPart,
+    },
     FinancialsLoaded {
         symbol: String,
         period: String,
@@ -117,13 +158,17 @@ pub enum AppEvent {
         result: Result<Quote, String>,
     },
     PortfolioHistoryLoaded {
+        req_id: u64,
         days: i64,
         curve: Vec<(String, f64)>,
     },
-    MarketLoaded(MarketState),
-    ScreenerLoaded {
-        snapshots: Vec<SignalSnapshot>,
-        total_universe: usize,
+    MarketPart {
+        req_id: u64,
+        part: MarketPart,
+    },
+    ScreenerPart {
+        req_id: u64,
+        part: ScreenerPart,
     },
 }
 
@@ -169,6 +214,12 @@ pub struct App {
     pub financials: FinancialsState,
     pub market: MarketState,
     pub screener: ScreenerState,
+
+    // Monotonic request IDs to ignore stale async responses
+    pub detail_req_id: u64,
+    pub market_req_id: u64,
+    pub screener_req_id: u64,
+    pub pf_history_req_id: u64,
 }
 
 impl App {
@@ -212,6 +263,10 @@ impl App {
             financials: FinancialsState::default(),
             market: MarketState::default(),
             screener: ScreenerState::default(),
+            detail_req_id: 0,
+            market_req_id: 0,
+            screener_req_id: 0,
+            pf_history_req_id: 0,
         }
     }
 
@@ -314,50 +369,100 @@ impl App {
         self.detail = DetailState {
             symbol: sym.clone(),
             loading: true,
+            pending_parts: 6,
             ..Default::default()
         };
         self.stack.push(Screen::Detail(sym.clone()));
         self.spawn_detail_load(sym);
     }
 
-    pub fn spawn_detail_load(&self, symbol: String) {
+    pub fn spawn_detail_load(&mut self, symbol: String) {
+        self.detail_req_id = self.detail_req_id.wrapping_add(1);
+        let req_id = self.detail_req_id;
+        self.detail.loading = true;
+        self.detail.pending_parts = 6;
+        self.detail.errors.clear();
+
         let client = self.client.clone();
         let tx = self.tx.clone();
-        tokio::spawn(async move {
-            let mut st = DetailState {
-                symbol: symbol.clone(),
-                loading: false,
-                ..Default::default()
-            };
-            match client.get_symbol(&symbol).await {
-                Ok(v) => st.info = v,
-                Err(e) => st.errors.push(format!("symbol: {e}")),
-            }
-            match client.get_fundamental(&symbol).await {
-                Ok(v) => st.fund = v,
-                Err(e) => st.errors.push(format!("fundamental: {e}")),
-            }
-            match client.get_indicators(&symbol).await {
-                Ok(v) => st.indicators = v,
-                Err(e) => st.errors.push(format!("indicators: {e}")),
-            }
-            match client.get_dividends(&symbol).await {
-                Ok(v) => st.dividends = v,
-                Err(e) => st.errors.push(format!("dividends: {e}")),
-            }
-            match client.get_posts(&symbol, 20).await {
-                Ok(v) => st.posts = v,
-                Err(e) => st.errors.push(format!("news: {e}")),
-            }
-            match client.get_history_rows(&symbol, 365).await {
-                Ok(v) => st.rows = v,
-                Err(e) => st.errors.push(format!("history: {e}")),
-            }
-            if !st.rows.is_empty() || !st.indicators.is_empty() {
-                st.signal = Some(evaluate(&symbol, &st.indicators, &st.rows));
-            }
-            let _ = tx.send(AppEvent::DetailLoaded(st));
-        });
+        {
+            let (c, tx, s) = (client.clone(), tx.clone(), symbol.clone());
+            tokio::spawn(async move {
+                let res = c.get_symbol(&s).await.map_err(|e| format!("symbol: {e}"));
+                let _ = tx.send(AppEvent::DetailPart {
+                    req_id,
+                    symbol: s,
+                    part: DetailPart::Symbol(res),
+                });
+            });
+        }
+        {
+            let (c, tx, s) = (client.clone(), tx.clone(), symbol.clone());
+            tokio::spawn(async move {
+                let res = c
+                    .get_fundamental(&s)
+                    .await
+                    .map_err(|e| format!("fundamental: {e}"));
+                let _ = tx.send(AppEvent::DetailPart {
+                    req_id,
+                    symbol: s,
+                    part: DetailPart::Fundamental(res),
+                });
+            });
+        }
+        {
+            let (c, tx, s) = (client.clone(), tx.clone(), symbol.clone());
+            tokio::spawn(async move {
+                let res = c
+                    .get_indicators(&s)
+                    .await
+                    .map_err(|e| format!("indicators: {e}"));
+                let _ = tx.send(AppEvent::DetailPart {
+                    req_id,
+                    symbol: s,
+                    part: DetailPart::Indicators(res),
+                });
+            });
+        }
+        {
+            let (c, tx, s) = (client.clone(), tx.clone(), symbol.clone());
+            tokio::spawn(async move {
+                let res = c
+                    .get_dividends(&s)
+                    .await
+                    .map_err(|e| format!("dividends: {e}"));
+                let _ = tx.send(AppEvent::DetailPart {
+                    req_id,
+                    symbol: s,
+                    part: DetailPart::Dividends(res),
+                });
+            });
+        }
+        {
+            let (c, tx, s) = (client.clone(), tx.clone(), symbol.clone());
+            tokio::spawn(async move {
+                let res = c.get_posts(&s, 20).await.map_err(|e| format!("news: {e}"));
+                let _ = tx.send(AppEvent::DetailPart {
+                    req_id,
+                    symbol: s,
+                    part: DetailPart::Posts(res),
+                });
+            });
+        }
+        {
+            let (c, tx, s) = (client, tx, symbol);
+            tokio::spawn(async move {
+                let res = c
+                    .get_history_rows(&s, 365)
+                    .await
+                    .map_err(|e| format!("history: {e}"));
+                let _ = tx.send(AppEvent::DetailPart {
+                    req_id,
+                    symbol: s,
+                    part: DetailPart::History(res),
+                });
+            });
+        }
     }
 
     pub fn open_financials(&mut self, symbol: String) {
@@ -440,22 +545,37 @@ impl App {
             self.pf_history_loading = false;
             return;
         }
+        self.pf_history_req_id = self.pf_history_req_id.wrapping_add(1);
+        let req_id = self.pf_history_req_id;
         self.pf_history_loading = true;
         let client = self.client.clone();
         let tx = self.tx.clone();
         let holdings = self.holdings.clone();
         let days = self.pf_range_days;
         tokio::spawn(async move {
-            let mut histories: HashMap<String, Vec<HistoryRow>> = HashMap::new();
-            for h in &holdings {
-                if let Ok(rows) = client.get_history_rows(&h.symbol, days).await {
-                    if !rows.is_empty() {
-                        histories.insert(h.symbol.clone(), rows);
+            let results: Vec<(String, Vec<HistoryRow>)> = stream::iter(holdings.iter().cloned())
+                .map(|h| {
+                    let c = client.clone();
+                    async move {
+                        let rows = c.get_history_rows(&h.symbol, days).await.ok()?;
+                        if rows.is_empty() {
+                            None
+                        } else {
+                            Some((h.symbol, rows))
+                        }
                     }
-                }
-            }
+                })
+                .buffer_unordered(5)
+                .filter_map(|x| async move { x })
+                .collect()
+                .await;
+            let histories: HashMap<String, Vec<HistoryRow>> = results.into_iter().collect();
             let curve = crate::ui::charts::compute_pnl_curve(&holdings, &histories);
-            let _ = tx.send(AppEvent::PortfolioHistoryLoaded { days, curve });
+            let _ = tx.send(AppEvent::PortfolioHistoryLoaded {
+                req_id,
+                days,
+                curve,
+            });
         });
     }
 
@@ -469,42 +589,97 @@ impl App {
     }
 
     pub fn spawn_market_load(&mut self) {
+        self.market_req_id = self.market_req_id.wrapping_add(1);
+        let req_id = self.market_req_id;
         self.market.loading = true;
+        self.market.pending_parts = 5; // 3 indices + industries + movers list
+        self.market.indices = ["VNINDEX", "VN30", "HNXINDEX"]
+            .into_iter()
+            .map(|s| (s.to_string(), None))
+            .collect();
+        self.market.movers.clear();
+        self.market.errors.clear();
+        self.market.selected_mover = 0;
+
         let client = self.client.clone();
         let tx = self.tx.clone();
-        tokio::spawn(async move {
-            let mut st = MarketState {
-                loading: false,
-                ..Default::default()
-            };
-            for sym in ["VNINDEX", "VN30", "HNXINDEX"] {
-                let q = client.get_last_quote(sym).await.ok();
-                st.indices.push((sym.to_string(), q));
-            }
-            match client.get_icb_industries().await {
-                Ok(mut inds) => {
-                    inds.sort_by(|a, b| {
-                        b.change_pct
-                            .abs()
-                            .partial_cmp(&a.change_pct.abs())
-                            .unwrap_or(std::cmp::Ordering::Equal)
-                    });
-                    inds.truncate(5);
-                    st.industries = inds;
-                }
-                Err(e) => st.errors.push(format!("industries: {e}")),
-            }
-            match client.get_movers().await {
-                Ok(syms) => {
-                    for sym in syms.into_iter().take(10) {
-                        let q = client.get_last_quote(&sym).await.ok();
-                        st.movers.push((sym, q));
+        for sym in ["VNINDEX", "VN30", "HNXINDEX"] {
+            let (c, tx) = (client.clone(), tx.clone());
+            let sym_owned = sym.to_string();
+            tokio::spawn(async move {
+                let q = c.get_last_quote(&sym_owned).await.ok();
+                let _ = tx.send(AppEvent::MarketPart {
+                    req_id,
+                    part: MarketPart::Index {
+                        symbol: sym_owned,
+                        quote: q,
+                    },
+                });
+            });
+        }
+        {
+            let (c, tx) = (client.clone(), tx.clone());
+            tokio::spawn(async move {
+                let res = c
+                    .get_icb_industries()
+                    .await
+                    .map(|mut inds| {
+                        inds.sort_by(|a, b| {
+                            b.change_pct
+                                .abs()
+                                .partial_cmp(&a.change_pct.abs())
+                                .unwrap_or(std::cmp::Ordering::Equal)
+                        });
+                        inds.truncate(5);
+                        inds
+                    })
+                    .map_err(|e| format!("industries: {e}"));
+                let _ = tx.send(AppEvent::MarketPart {
+                    req_id,
+                    part: MarketPart::Industries(res),
+                });
+            });
+        }
+        {
+            tokio::spawn(async move {
+                match client.get_movers().await {
+                    Ok(syms) => {
+                        let top: Vec<String> = syms.into_iter().take(10).collect();
+                        let _ = tx.send(AppEvent::MarketPart {
+                            req_id,
+                            part: MarketPart::MoversList {
+                                symbols: top.clone(),
+                                error: None,
+                            },
+                        });
+                        let mut futs = stream::iter(top)
+                            .map(|sym| {
+                                let c = client.clone();
+                                async move {
+                                    let q = c.get_last_quote(&sym).await.ok();
+                                    (sym, q)
+                                }
+                            })
+                            .buffer_unordered(5);
+                        while let Some((sym, quote)) = futs.next().await {
+                            let _ = tx.send(AppEvent::MarketPart {
+                                req_id,
+                                part: MarketPart::MoverQuote { symbol: sym, quote },
+                            });
+                        }
+                    }
+                    Err(e) => {
+                        let _ = tx.send(AppEvent::MarketPart {
+                            req_id,
+                            part: MarketPart::MoversList {
+                                symbols: Vec::new(),
+                                error: Some(format!("movers: {e}")),
+                            },
+                        });
                     }
                 }
-                Err(e) => st.errors.push(format!("movers: {e}")),
-            }
-            let _ = tx.send(AppEvent::MarketLoaded(st));
-        });
+            });
+        }
     }
 
     pub fn open_screener(&mut self) {
@@ -514,7 +689,12 @@ impl App {
     }
 
     pub fn spawn_screener_load(&mut self) {
+        self.screener_req_id = self.screener_req_id.wrapping_add(1);
+        let req_id = self.screener_req_id;
         self.screener.loading = true;
+        self.screener.snapshots.clear();
+        self.screener.total_universe = 0;
+        self.screener.selected = 0;
         let client = self.client.clone();
         let tx = self.tx.clone();
         let wl = self.config.watchlist.clone();
@@ -533,20 +713,39 @@ impl App {
                 }
             }
             universe.truncate(20);
-            let total_universe = universe.len();
-            let mut snapshots = Vec::new();
-            for sym in universe {
-                let ind = client.get_indicators(&sym).await.unwrap_or_default();
-                let rows = client.get_history_rows(&sym, 90).await.unwrap_or_default();
-                if !ind.is_empty() || !rows.is_empty() {
-                    snapshots.push(evaluate(&sym, &ind, &rows));
+            let _ = tx.send(AppEvent::ScreenerPart {
+                req_id,
+                part: ScreenerPart::Universe {
+                    total: universe.len(),
+                },
+            });
+            let mut futs = stream::iter(universe)
+                .map(|sym| {
+                    let c = client.clone();
+                    async move {
+                        let (ind_res, rows_res) =
+                            tokio::join!(c.get_indicators(&sym), c.get_history_rows(&sym, 90));
+                        let ind = ind_res.unwrap_or_default();
+                        let rows = rows_res.unwrap_or_default();
+                        if !ind.is_empty() || !rows.is_empty() {
+                            Some(evaluate(&sym, &ind, &rows))
+                        } else {
+                            None
+                        }
+                    }
+                })
+                .buffer_unordered(5);
+            while let Some(item) = futs.next().await {
+                if let Some(snap) = item {
+                    let _ = tx.send(AppEvent::ScreenerPart {
+                        req_id,
+                        part: ScreenerPart::Item(snap),
+                    });
                 }
-                tokio::time::sleep(Duration::from_millis(40)).await;
             }
-            snapshots.sort_by(|a, b| a.symbol.cmp(&b.symbol));
-            let _ = tx.send(AppEvent::ScreenerLoaded {
-                snapshots,
-                total_universe,
+            let _ = tx.send(AppEvent::ScreenerPart {
+                req_id,
+                part: ScreenerPart::Done,
             });
         });
     }
@@ -602,10 +801,48 @@ impl App {
             AppEvent::PreviewLoaded { symbol, rows } => {
                 self.preview_cache.insert(symbol, (Instant::now(), rows));
             }
-            AppEvent::DetailLoaded(st) => {
-                if self.detail.symbol == st.symbol {
-                    self.detail = st;
+            AppEvent::DetailPart {
+                req_id,
+                symbol,
+                part,
+            } => {
+                if req_id != self.detail_req_id || self.detail.symbol != symbol {
+                    return;
                 }
+                match part {
+                    DetailPart::Symbol(Ok(v)) => self.detail.info = v,
+                    DetailPart::Symbol(Err(e)) => self.detail.errors.push(e),
+                    DetailPart::Fundamental(Ok(v)) => self.detail.fund = v,
+                    DetailPart::Fundamental(Err(e)) => self.detail.errors.push(e),
+                    DetailPart::Indicators(Ok(v)) => {
+                        self.detail.indicators = v;
+                        if !self.detail.rows.is_empty() || !self.detail.indicators.is_empty() {
+                            self.detail.signal = Some(evaluate(
+                                &self.detail.symbol,
+                                &self.detail.indicators,
+                                &self.detail.rows,
+                            ));
+                        }
+                    }
+                    DetailPart::Indicators(Err(e)) => self.detail.errors.push(e),
+                    DetailPart::Dividends(Ok(v)) => self.detail.dividends = v,
+                    DetailPart::Dividends(Err(e)) => self.detail.errors.push(e),
+                    DetailPart::Posts(Ok(v)) => self.detail.posts = v,
+                    DetailPart::Posts(Err(e)) => self.detail.errors.push(e),
+                    DetailPart::History(Ok(v)) => {
+                        self.detail.rows = v;
+                        if !self.detail.rows.is_empty() || !self.detail.indicators.is_empty() {
+                            self.detail.signal = Some(evaluate(
+                                &self.detail.symbol,
+                                &self.detail.indicators,
+                                &self.detail.rows,
+                            ));
+                        }
+                    }
+                    DetailPart::History(Err(e)) => self.detail.errors.push(e),
+                }
+                self.detail.pending_parts = self.detail.pending_parts.saturating_sub(1);
+                self.detail.loading = self.detail.pending_parts > 0;
             }
             AppEvent::FinancialsLoaded {
                 symbol,
@@ -630,23 +867,86 @@ impl App {
                     self.pf_loading = false;
                 }
             }
-            AppEvent::PortfolioHistoryLoaded { days, curve } => {
-                if days == self.pf_range_days {
+            AppEvent::PortfolioHistoryLoaded {
+                req_id,
+                days,
+                curve,
+            } => {
+                if req_id == self.pf_history_req_id && days == self.pf_range_days {
                     self.pf_history = curve;
                     self.pf_history_loading = false;
                 }
             }
-            AppEvent::MarketLoaded(st) => {
-                self.market = st;
+            AppEvent::MarketPart { req_id, part } => {
+                if req_id != self.market_req_id {
+                    return;
+                }
+                match part {
+                    MarketPart::Index { symbol, quote } => {
+                        if let Some((_, slot)) =
+                            self.market.indices.iter_mut().find(|(s, _)| s == &symbol)
+                        {
+                            *slot = quote;
+                        }
+                        self.market.pending_parts = self.market.pending_parts.saturating_sub(1);
+                    }
+                    MarketPart::Industries(Ok(inds)) => {
+                        self.market.industries = inds;
+                        self.market.pending_parts = self.market.pending_parts.saturating_sub(1);
+                    }
+                    MarketPart::Industries(Err(e)) => {
+                        self.market.errors.push(e);
+                        self.market.pending_parts = self.market.pending_parts.saturating_sub(1);
+                    }
+                    MarketPart::MoversList { symbols, error } => {
+                        if let Some(e) = error {
+                            self.market.errors.push(e);
+                        }
+                        self.market.pending_parts = self
+                            .market
+                            .pending_parts
+                            .saturating_sub(1)
+                            .saturating_add(symbols.len());
+                        self.market.movers = symbols.into_iter().map(|s| (s, None)).collect();
+                    }
+                    MarketPart::MoverQuote { symbol, quote } => {
+                        if let Some((_, slot)) =
+                            self.market.movers.iter_mut().find(|(s, _)| s == &symbol)
+                        {
+                            *slot = quote;
+                        }
+                        self.market.pending_parts = self.market.pending_parts.saturating_sub(1);
+                    }
+                }
+                self.market.loading = self.market.pending_parts > 0;
             }
-            AppEvent::ScreenerLoaded {
-                snapshots,
-                total_universe,
-            } => {
-                self.screener.snapshots = snapshots;
-                self.screener.total_universe = total_universe;
-                self.screener.loading = false;
-                self.screener.selected = 0;
+            AppEvent::ScreenerPart { req_id, part } => {
+                if req_id != self.screener_req_id {
+                    return;
+                }
+                match part {
+                    ScreenerPart::Universe { total } => {
+                        self.screener.total_universe = total;
+                    }
+                    ScreenerPart::Item(snap) => {
+                        if let Some(existing) = self
+                            .screener
+                            .snapshots
+                            .iter_mut()
+                            .find(|s| s.symbol == snap.symbol)
+                        {
+                            *existing = snap;
+                        } else {
+                            self.screener.snapshots.push(snap);
+                            self.screener
+                                .snapshots
+                                .sort_by(|a, b| a.symbol.cmp(&b.symbol));
+                        }
+                    }
+                    ScreenerPart::Done => {
+                        self.screener.loading = false;
+                    }
+                }
             }
         }
     }
@@ -1184,5 +1484,149 @@ impl App {
                 }
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_app() -> App {
+        let cfg = Config {
+            language: "vi".to_string(),
+            watchlist: vec!["FPT".to_string()],
+            poll_interval: 10.0,
+            alerts: Vec::new(),
+        };
+        let client = FireAntClient::new().unwrap();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let feed_symbols = Arc::new(RwLock::new(cfg.watchlist.clone()));
+        App::new(cfg, client, tx, feed_symbols)
+    }
+
+    #[test]
+    fn test_detail_progressive_and_stale_req_id() {
+        let mut app = test_app();
+        app.detail = DetailState {
+            symbol: "FPT".to_string(),
+            loading: true,
+            pending_parts: 2,
+            ..Default::default()
+        };
+        app.detail_req_id = 5;
+
+        // Stale request ignored
+        app.handle_event(AppEvent::DetailPart {
+            req_id: 4,
+            symbol: "FPT".to_string(),
+            part: DetailPart::Symbol(Ok(SymbolInfo {
+                name: "OLD".to_string(),
+                exchange: "HOSE".to_string(),
+            })),
+        });
+        assert_eq!(app.detail.pending_parts, 2);
+        assert!(app.detail.info.name.is_empty());
+
+        // Matching part updates state
+        app.handle_event(AppEvent::DetailPart {
+            req_id: 5,
+            symbol: "FPT".to_string(),
+            part: DetailPart::Symbol(Ok(SymbolInfo {
+                name: "FPT Corp".to_string(),
+                exchange: "HOSE".to_string(),
+            })),
+        });
+        assert_eq!(app.detail.info.name, "FPT Corp");
+        assert_eq!(app.detail.pending_parts, 1);
+        assert!(app.detail.loading);
+
+        // Final part completes loading
+        app.handle_event(AppEvent::DetailPart {
+            req_id: 5,
+            symbol: "FPT".to_string(),
+            part: DetailPart::Posts(Ok(Vec::new())),
+        });
+        assert_eq!(app.detail.pending_parts, 0);
+        assert!(!app.detail.loading);
+    }
+
+    #[test]
+    fn test_screener_progressive_sorted_and_stale_ignored() {
+        let mut app = test_app();
+        app.screener.loading = true;
+        app.screener_req_id = 2;
+
+        let make_snap = |sym: &str| evaluate(sym, &HashMap::new(), &[]);
+
+        // Stale item ignored
+        app.handle_event(AppEvent::ScreenerPart {
+            req_id: 1,
+            part: ScreenerPart::Item(make_snap("ZZZ")),
+        });
+        assert!(app.screener.snapshots.is_empty());
+
+        app.handle_event(AppEvent::ScreenerPart {
+            req_id: 2,
+            part: ScreenerPart::Item(make_snap("VNM")),
+        });
+        app.handle_event(AppEvent::ScreenerPart {
+            req_id: 2,
+            part: ScreenerPart::Item(make_snap("ACB")),
+        });
+        assert!(app.screener.loading);
+        assert_eq!(
+            app.screener
+                .snapshots
+                .iter()
+                .map(|s| s.symbol.as_str())
+                .collect::<Vec<_>>(),
+            vec!["ACB", "VNM"]
+        );
+
+        app.handle_event(AppEvent::ScreenerPart {
+            req_id: 2,
+            part: ScreenerPart::Done,
+        });
+        assert!(!app.screener.loading);
+    }
+
+    #[test]
+    fn test_market_and_portfolio_history_stale_ignored() {
+        let mut app = test_app();
+        app.market_req_id = 3;
+        app.market.loading = true;
+        app.market.pending_parts = 1;
+        app.market.indices = vec![("VNINDEX".to_string(), None)];
+
+        app.handle_event(AppEvent::MarketPart {
+            req_id: 2,
+            part: MarketPart::Index {
+                symbol: "VNINDEX".to_string(),
+                quote: None,
+            },
+        });
+        assert_eq!(app.market.pending_parts, 1);
+
+        app.handle_event(AppEvent::MarketPart {
+            req_id: 3,
+            part: MarketPart::MoversList {
+                symbols: vec!["FPT".to_string()],
+                error: None,
+            },
+        });
+        assert_eq!(app.market.movers.len(), 1);
+        assert_eq!(app.market.pending_parts, 1);
+        assert!(app.market.loading);
+
+        app.pf_history_req_id = 7;
+        app.pf_range_days = 90;
+        app.pf_history_loading = true;
+        app.handle_event(AppEvent::PortfolioHistoryLoaded {
+            req_id: 6,
+            days: 90,
+            curve: vec![("2026-12-25".to_string(), 100.0)],
+        });
+        assert!(app.pf_history.is_empty());
+        assert!(app.pf_history_loading);
     }
 }
