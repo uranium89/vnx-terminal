@@ -104,8 +104,10 @@ impl App {
                         self.open_detail(sym.clone());
                     }
                 }
+                KeyCode::Char('n') | KeyCode::Char('N') => self.open_news(),
                 _ => {}
             },
+            Screen::News => self.handle_news_key(key),
             Screen::Screener => match key.code {
                 KeyCode::Esc => {
                     self.stack.pop();
@@ -209,6 +211,63 @@ impl App {
             KeyCode::Char('m') | KeyCode::Char('M') => self.open_market(),
             KeyCode::Char('p') | KeyCode::Char('P') => self.open_portfolio(),
             KeyCode::Char('s') | KeyCode::Char('S') => self.open_screener(),
+            KeyCode::Char('n') | KeyCode::Char('N') => self.open_news(),
+            _ => {}
+        }
+    }
+
+    fn handle_news_key(&mut self, key: KeyEvent) {
+        let len = self.news.items.len();
+        match key.code {
+            KeyCode::Esc => {
+                if self.news.reading {
+                    self.news.reading = false;
+                } else {
+                    self.stack.pop();
+                }
+            }
+            KeyCode::Char('q') | KeyCode::Char('Q') => self.should_quit = true,
+            KeyCode::Tab => {
+                self.news.reading = !self.news.reading;
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if self.news.reading {
+                    self.news.article_scroll = self.news.article_scroll.saturating_add(2);
+                } else if len > 0 {
+                    self.news.selected = (self.news.selected + 1) % len;
+                }
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                if self.news.reading {
+                    self.news.article_scroll = self.news.article_scroll.saturating_sub(2);
+                } else if len > 0 {
+                    self.news.selected = if self.news.selected == 0 {
+                        len - 1
+                    } else {
+                        self.news.selected - 1
+                    };
+                }
+            }
+            KeyCode::Enter => {
+                if let Some(item) = self.news.items.get(self.news.selected) {
+                    let id = item.news_id.clone();
+                    self.news.article = Some(item.clone());
+                    self.spawn_news_detail(id);
+                }
+            }
+            KeyCode::Char('n') | KeyCode::Char(']') | KeyCode::Right => {
+                if self.news.page < self.news.total_pages {
+                    self.spawn_news_page(self.news.page + 1);
+                }
+            }
+            KeyCode::Char('p') | KeyCode::Char('[') | KeyCode::Left => {
+                if self.news.page > 1 {
+                    self.spawn_news_page(self.news.page - 1);
+                }
+            }
+            KeyCode::Char('r') | KeyCode::Char('R') => {
+                self.spawn_news_page(self.news.page.max(1));
+            }
             _ => {}
         }
     }

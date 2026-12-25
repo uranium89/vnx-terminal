@@ -10,6 +10,7 @@ use crate::fireant::{
     CompanyProfile, Dividend, FinancialPeriod, FireAntClient, Fundamental, HistoryRow, Indicator,
     IndustrySnapshot, MajorHolder, Post, Quote, SymbolInfo,
 };
+use crate::news::{MarketNewsItem, NewsClient, NewsPage};
 use crate::signals::SignalSnapshot;
 #[cfg(test)]
 use crate::signals::evaluate;
@@ -27,6 +28,7 @@ pub enum Screen {
     Portfolio,
     Market,
     Screener,
+    News,
 }
 
 #[derive(Debug, Clone)]
@@ -113,6 +115,20 @@ pub struct ScreenerState {
     pub selected: usize,
 }
 
+#[derive(Debug, Default)]
+pub struct NewsState {
+    pub loading: bool,
+    pub detail_loading: bool,
+    pub page: usize,
+    pub total_pages: usize,
+    pub items: Vec<MarketNewsItem>,
+    pub selected: usize,
+    pub article: Option<MarketNewsItem>,
+    pub article_scroll: u16,
+    pub reading: bool,
+    pub error: Option<String>,
+}
+
 #[derive(Debug)]
 pub enum DetailPart {
     Symbol(Result<SymbolInfo, String>),
@@ -189,11 +205,20 @@ pub enum AppEvent {
         req_id: u64,
         part: ScreenerPart,
     },
+    NewsPageLoaded {
+        req_id: u64,
+        result: Result<NewsPage, String>,
+    },
+    NewsDetailLoaded {
+        req_id: u64,
+        result: Result<MarketNewsItem, String>,
+    },
 }
 
 pub struct App {
     pub config: Config,
     pub client: FireAntClient,
+    pub news_client: NewsClient,
     pub tx: mpsc::UnboundedSender<AppEvent>,
     pub feed_symbols: Arc<RwLock<Vec<String>>>,
     pub should_quit: bool,
@@ -233,12 +258,15 @@ pub struct App {
     pub financials: FinancialsState,
     pub market: MarketState,
     pub screener: ScreenerState,
+    pub news: NewsState,
 
     // Monotonic request IDs to ignore stale async responses
     pub detail_req_id: u64,
     pub market_req_id: u64,
     pub screener_req_id: u64,
     pub pf_history_req_id: u64,
+    pub news_req_id: u64,
+    pub news_detail_req_id: u64,
 }
 
 impl App {
@@ -254,6 +282,7 @@ impl App {
         Self {
             config,
             client,
+            news_client: NewsClient::new().expect("failed to build news client"),
             tx,
             feed_symbols,
             should_quit: false,
@@ -282,10 +311,17 @@ impl App {
             financials: FinancialsState::default(),
             market: MarketState::default(),
             screener: ScreenerState::default(),
+            news: NewsState {
+                page: 1,
+                total_pages: 1,
+                ..Default::default()
+            },
             detail_req_id: 0,
             market_req_id: 0,
             screener_req_id: 0,
             pf_history_req_id: 0,
+            news_req_id: 0,
+            news_detail_req_id: 0,
         }
     }
 

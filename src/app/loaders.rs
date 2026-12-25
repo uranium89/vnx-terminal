@@ -470,6 +470,44 @@ impl App {
         });
     }
 
+    pub fn open_news(&mut self) {
+        self.stack.push(Screen::News);
+        if self.news.items.is_empty() {
+            self.spawn_news_page(self.news.page.max(1));
+        }
+    }
+
+    pub fn spawn_news_page(&mut self, page: usize) {
+        self.news_req_id = self.news_req_id.wrapping_add(1);
+        let req_id = self.news_req_id;
+        self.news.loading = true;
+        self.news.error = None;
+        self.news.page = page.max(1);
+        let client = self.news_client.clone();
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            let result = client
+                .fetch_page(page.max(1), crate::news::NEWS_PAGE_SIZE)
+                .await
+                .map_err(|e| e.to_string());
+            let _ = tx.send(AppEvent::NewsPageLoaded { req_id, result });
+        });
+    }
+
+    pub fn spawn_news_detail(&mut self, news_id: String) {
+        self.news_detail_req_id = self.news_detail_req_id.wrapping_add(1);
+        let req_id = self.news_detail_req_id;
+        self.news.detail_loading = true;
+        self.news.article_scroll = 0;
+        self.news.reading = true;
+        let client = self.news_client.clone();
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            let result = client.fetch_detail(&news_id).await.map_err(|e| e.to_string());
+            let _ = tx.send(AppEvent::NewsDetailLoaded { req_id, result });
+        });
+    }
+
     pub(super) fn spawn_single_quote(&self, symbol: String) {
         let client = self.client.clone();
         let tx = self.tx.clone();

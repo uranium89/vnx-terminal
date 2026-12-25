@@ -239,6 +239,41 @@ impl App {
                     }
                 }
             }
+            AppEvent::NewsPageLoaded { req_id, result } => {
+                if req_id != self.news_req_id {
+                    return;
+                }
+                self.news.loading = false;
+                match result {
+                    Ok(p) => {
+                        self.news.page = p.page;
+                        self.news.total_pages = p.total_pages;
+                        self.news.items = p.items;
+                        self.news.selected = 0;
+                        self.news.reading = false;
+                        self.news.error = None;
+                    }
+                    Err(e) => {
+                        self.news.error = Some(e);
+                    }
+                }
+            }
+            AppEvent::NewsDetailLoaded { req_id, result } => {
+                if req_id != self.news_detail_req_id {
+                    return;
+                }
+                self.news.detail_loading = false;
+                match result {
+                    Ok(item) => {
+                        self.news.article = Some(item);
+                        self.news.article_scroll = 0;
+                        self.news.error = None;
+                    }
+                    Err(e) => {
+                        self.news.error = Some(e);
+                    }
+                }
+            }
         }
     }
 

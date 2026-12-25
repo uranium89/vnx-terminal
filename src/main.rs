@@ -5,6 +5,7 @@ mod config;
 mod feed;
 mod fireant;
 mod i18n;
+mod news;
 mod signals;
 mod ui;
 
