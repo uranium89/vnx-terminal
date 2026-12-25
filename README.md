@@ -11,7 +11,7 @@ Data: [FireAnt API](https://restv2.fireant.vn/swagger/docs/v1) (anonymous token)
 | Milestone | Scope | Status |
 |---|---|---|
 | **M1 — Watchlist & symbol detail** | Live price board, watchlist from config, symbol detail (profile, P/E, P/B, EPS, mktcap, dividend, 1Y daily chart), vi/en | ✅ code complete — live-session check pending next trading day |
-| **M2 — Market, portfolio, alerts** | Movers + index overview, per-symbol news, manual portfolio P&L, in-app alerts | ⏳ |
+| **M2 — Market, portfolio, alerts** | Movers + index overview, per-symbol news, manual portfolio P&L, in-app alerts | ✅ |
 | **M3 — Screener & signals** | Valuation vs industry median, MA20/50 + 52w position, foreign flow + proprietary trading, disclaimer | ⏳ |
 | Backlog | `quote.fireant.vn` socket stream via `LiveFeed` interface (protocol to be recovered) | 🔍 investigating |
 
@@ -24,7 +24,9 @@ uv sync
 uv run vnx
 ```
 
-Config lives in `~/.config/vnx/` (`config.yaml` = watchlist, language, alerts; `portfolio.yaml`).
+Config lives in `~/.config/vnx/` (`config.yaml` = watchlist, language, alerts; `portfolio.yaml` = manual holdings).
+
+Keys: `Enter` symbol detail · `M` market overview · `P` portfolio · `L` vi/en · `Q` quit
 
 ## Data source notes
 
