@@ -109,6 +109,10 @@ impl App {
                         ));
                     }
                     DetailPart::FinancialsY(Err(e)) => self.detail.errors.push(e),
+                    DetailPart::Profile(Ok(v)) => self.detail.profile = Some(v),
+                    DetailPart::Profile(Err(e)) => self.detail.errors.push(e),
+                    DetailPart::Holders(Ok(v)) => self.detail.holders = v,
+                    DetailPart::Holders(Err(e)) => self.detail.errors.push(e),
                     DetailPart::Posts(Ok(v)) => self.detail.posts = v,
                     DetailPart::Posts(Err(e)) => self.detail.errors.push(e),
                     DetailPart::History(Ok(v)) => {

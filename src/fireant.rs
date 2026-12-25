@@ -21,6 +21,8 @@ const TTL_FUNDAMENTAL: StdDuration = StdDuration::from_secs(10 * 60);
 const TTL_INDICATORS: StdDuration = StdDuration::from_secs(10 * 60);
 const TTL_DIVIDENDS: StdDuration = StdDuration::from_secs(30 * 60);
 const TTL_FINANCIALS: StdDuration = StdDuration::from_secs(30 * 60);
+const TTL_PROFILE: StdDuration = StdDuration::from_secs(30 * 60);
+const TTL_HOLDERS: StdDuration = StdDuration::from_secs(30 * 60);
 const TTL_POSTS: StdDuration = StdDuration::from_secs(5 * 60);
 
 fn debug_timing_enabled() -> bool {
@@ -136,6 +138,33 @@ pub struct FinancialPeriod {
     pub values: HashMap<String, f64>,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct CompanyProfile {
+    pub company_name: String,
+    pub headquarters: String,
+    pub website: String,
+    pub overview: String,
+    pub business_areas: String,
+    pub employees: Option<i64>,
+    pub establishment_date: Option<String>,
+    pub listing_date: Option<String>,
+    pub charter_capital: Option<f64>,
+    pub state_ownership: Option<f64>,   // fraction 0..1
+    pub foreign_ownership: Option<f64>, // fraction 0..1
+    pub other_ownership: Option<f64>,   // fraction 0..1
+}
+
+#[derive(Debug, Clone)]
+pub struct MajorHolder {
+    pub name: String,
+    pub position: Option<String>,
+    pub shares: f64,
+    pub ownership: f64, // fraction 0..1
+    pub is_organization: bool,
+    pub is_foreigner: bool,
+    pub is_founder: bool,
+}
+
 pub fn today_vn() -> NaiveDate {
     Utc::now().with_timezone(&Ho_Chi_Minh).date_naive()
 }
@@ -148,7 +177,40 @@ pub fn unescape_html(input: &str) -> String {
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
         .replace("&apos;", "'")
-        .replace("&nbsp;", " ");
+        .replace("&nbsp;", " ")
+        .replace("&ndash;", "–")
+        .replace("&mdash;", "—")
+        .replace("&hellip;", "…")
+        .replace("&ldquo;", "“")
+        .replace("&rdquo;", "”")
+        .replace("&lsquo;", "‘")
+        .replace("&rsquo;", "’")
+        // Common Vietnamese Latin-1 / Latin-Extended HTML named entities
+        .replace("&aacute;", "á")
+        .replace("&agrave;", "à")
+        .replace("&atilde;", "ã")
+        .replace("&acirc;", "â")
+        .replace("&Aacute;", "Á")
+        .replace("&Agrave;", "À")
+        .replace("&Acirc;", "Â")
+        .replace("&eacute;", "é")
+        .replace("&egrave;", "è")
+        .replace("&ecirc;", "ê")
+        .replace("&Eacute;", "É")
+        .replace("&Ecirc;", "Ê")
+        .replace("&iacute;", "í")
+        .replace("&igrave;", "ì")
+        .replace("&Iacute;", "Í")
+        .replace("&oacute;", "ó")
+        .replace("&ograve;", "ò")
+        .replace("&otilde;", "õ")
+        .replace("&ocirc;", "ô")
+        .replace("&Oacute;", "Ó")
+        .replace("&Ocirc;", "Ô")
+        .replace("&uacute;", "ú")
+        .replace("&ugrave;", "ù")
+        .replace("&Uacute;", "Ú")
+        .replace("&yacute;", "ý");
     // Handle numeric decimal entities like &#8217; or &#x27;
     while let Some(start) = s.find("&#") {
         let rest = &s[start + 2..];
@@ -168,6 +230,35 @@ pub fn unescape_html(input: &str) -> String {
         }
     }
     s
+}
+
+/// Convert simple FireAnt HTML snippets (like `businessAreas`) into readable plain text.
+pub fn strip_html(input: &str) -> String {
+    let normalized = input
+        .replace("\r\n", "\n")
+        .replace("<li>", "\n• ")
+        .replace("<LI>", "\n• ")
+        .replace("<br>", "\n")
+        .replace("<br/>", "\n")
+        .replace("<br />", "\n")
+        .replace("</p>", "\n");
+    let mut out = String::with_capacity(normalized.len());
+    let mut in_tag = false;
+    for ch in normalized.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    let decoded = unescape_html(&out);
+    decoded
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn num_field(v: &Value, key: &str) -> Option<f64> {
@@ -256,6 +347,8 @@ struct ClientCache {
     dividends: HashMap<String, CacheEntry<Vec<Dividend>>>,
     posts: HashMap<(String, usize), CacheEntry<Vec<Post>>>,
     financials: HashMap<(String, String), CacheEntry<Vec<FinancialPeriod>>>,
+    profiles: HashMap<String, CacheEntry<CompanyProfile>>,
+    holders: HashMap<String, CacheEntry<Vec<MajorHolder>>>,
 }
 
 impl ClientCache {
@@ -823,6 +916,121 @@ impl FireAntClient {
         );
         Ok(out)
     }
+
+    pub async fn get_profile(&self, symbol: &str) -> Result<CompanyProfile> {
+        let sym = symbol.to_uppercase();
+        let started = Instant::now();
+        if let Some(hit) = self
+            .cache
+            .read()
+            .await
+            .profiles
+            .get(&sym)
+            .and_then(|e| e.get_if_fresh(TTL_PROFILE, Instant::now()))
+        {
+            log_timing(&format!("profile:{sym}"), started, true);
+            return Ok(hit);
+        }
+        let val = self
+            .get_json(&format!("/symbols/{sym}/profile"), &[])
+            .await?;
+        let str_field = |k: &str| {
+            val.get(k)
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default()
+        };
+        let date_field = |k: &str| {
+            val.get(k)
+                .and_then(|v| v.as_str())
+                .filter(|s| s.len() >= 10)
+                .map(|s| s[..10].to_string())
+        };
+        let profile = CompanyProfile {
+            company_name: str_field("companyName"),
+            headquarters: str_field("headQuarters"),
+            website: str_field("webAddress"),
+            overview: strip_html(&str_field("overview")),
+            business_areas: strip_html(&str_field("businessAreas")),
+            employees: val.get("employees").and_then(|v| v.as_i64()),
+            establishment_date: date_field("establishmentDate"),
+            listing_date: date_field("dateOfListing"),
+            charter_capital: num_field(&val, "charterCapital"),
+            state_ownership: num_field(&val, "stateOwnership"),
+            foreign_ownership: num_field(&val, "foreignOwnership"),
+            other_ownership: num_field(&val, "otherOwnership"),
+        };
+        self.cache.write().await.profiles.insert(
+            sym,
+            CacheEntry {
+                value: profile.clone(),
+                fetched_at: Instant::now(),
+            },
+        );
+        Ok(profile)
+    }
+
+    pub async fn get_holders(&self, symbol: &str) -> Result<Vec<MajorHolder>> {
+        let sym = symbol.to_uppercase();
+        let started = Instant::now();
+        if let Some(hit) = self
+            .cache
+            .read()
+            .await
+            .holders
+            .get(&sym)
+            .and_then(|e| e.get_if_fresh(TTL_HOLDERS, Instant::now()))
+        {
+            log_timing(&format!("holders:{sym}"), started, true);
+            return Ok(hit);
+        }
+        let val = self
+            .get_json(&format!("/symbols/{sym}/holders"), &[])
+            .await?;
+        let mut out = Vec::new();
+        if let Some(arr) = val.as_array() {
+            for item in arr {
+                let Some(name) = item.get("name").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                out.push(MajorHolder {
+                    name: unescape_html(name.trim()),
+                    position: item
+                        .get("position")
+                        .and_then(|v| v.as_str())
+                        .map(|s| unescape_html(s.trim()))
+                        .filter(|s| !s.is_empty()),
+                    shares: num_field(item, "shares").unwrap_or(0.0),
+                    ownership: num_field(item, "ownership").unwrap_or(0.0),
+                    is_organization: item
+                        .get("isOrganization")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
+                    is_foreigner: item
+                        .get("isForeigner")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
+                    is_founder: item
+                        .get("isFounder")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
+                });
+            }
+        }
+        out.sort_by(|a, b| {
+            b.ownership
+                .partial_cmp(&a.ownership)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        self.cache.write().await.holders.insert(
+            sym,
+            CacheEntry {
+                value: out.clone(),
+                fetched_at: Instant::now(),
+            },
+        );
+        Ok(out)
+    }
 }
 
 #[cfg(test)]
@@ -858,6 +1066,12 @@ mod tests {
     fn test_unescape_html() {
         assert_eq!(unescape_html("A &amp; B &#39;C&#39;"), "A & B 'C'");
         assert_eq!(unescape_html("&#x27;hi&#x27;"), "'hi'");
+    }
+
+    #[test]
+    fn test_strip_html_vietnamese() {
+        let raw = "<ul><li>C&ocirc;ng nghệ &ndash; AI</li><li>Viễn th&ocirc;ng&hellip;</li></ul>";
+        assert_eq!(strip_html(raw), "• Công nghệ – AI\n• Viễn thông…");
     }
 
     fn sample_row(symbol: &str, date: &str, close: f64) -> HistoryRow {

@@ -197,6 +197,30 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         }
     }
 
+    if let Some(p) = &d.profile {
+        if p.state_ownership.is_some() || p.foreign_ownership.is_some() {
+            let st = p.state_ownership.unwrap_or(0.0) * 100.0;
+            let fg = p.foreign_ownership.unwrap_or(0.0) * 100.0;
+            let ot = p
+                .other_ownership
+                .unwrap_or((1.0 - p.state_ownership.unwrap_or(0.0) - p.foreign_ownership.unwrap_or(0.0)).max(0.0))
+                * 100.0;
+            lines.push(Line::from(""));
+            lines.push(kv(
+                tr(lang, "pf_ownership"),
+                format!(
+                    "{} {:.1}% · {} {:.1}% · {} {:.1}%",
+                    tr(lang, "own_state"),
+                    st,
+                    tr(lang, "own_foreign"),
+                    fg,
+                    tr(lang, "own_other"),
+                    ot
+                ),
+            ));
+        }
+    }
+
     if !d.errors.is_empty() {
         lines.push(Line::from(""));
         for e in &d.errors {

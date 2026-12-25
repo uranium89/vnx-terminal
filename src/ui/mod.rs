@@ -3,6 +3,7 @@ pub mod detail;
 pub mod financials;
 pub mod market;
 pub mod portfolio;
+pub mod profile;
 pub mod screener;
 pub mod watchlist;
 
@@ -19,6 +20,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
     match app.current_screen() {
         Screen::Watchlist => watchlist::draw(frame, app, area),
         Screen::Detail(_) => detail::draw(frame, app, area),
+        Screen::Profile(_) => profile::draw(frame, app, area),
         Screen::Financials(_) => financials::draw(frame, app, area),
         Screen::Portfolio => portfolio::draw(frame, app, area),
         Screen::Market => market::draw(frame, app, area),
