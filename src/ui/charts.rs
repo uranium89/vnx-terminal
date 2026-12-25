@@ -1,5 +1,6 @@
+use crate::config::Holding;
 use crate::fireant::HistoryRow;
-use crate::i18n::{fmt_vnd, tr};
+use crate::i18n::{fmt_signed_vnd, fmt_vnd, tr};
 use crate::signals::sma_series;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -8,6 +9,176 @@ use ratatui::symbols::Marker;
 use ratatui::text::Span;
 use ratatui::widgets::{Axis, Block, Borders, Chart, Dataset, GraphType, Paragraph, Widget};
 use ratatui::Frame;
+use std::collections::{BTreeSet, HashMap};
+
+/// Compute daily unrealized P&L (VND) for current holdings using historical closes.
+/// Uses forward-fill across the union of trading dates and emits points once every
+/// holding with available history has a price.
+pub fn compute_pnl_curve(
+    holdings: &[Holding],
+    histories: &HashMap<String, Vec<HistoryRow>>,
+) -> Vec<(String, f64)> {
+    let active: Vec<(&Holding, HashMap<&str, f64>)> = holdings
+        .iter()
+        .filter_map(|h| {
+            let rows = histories.get(&h.symbol)?;
+            if rows.is_empty() {
+                return None;
+            }
+            let by_date: HashMap<&str, f64> =
+                rows.iter().map(|r| (r.date.as_str(), r.close)).collect();
+            Some((h, by_date))
+        })
+        .collect();
+    if active.is_empty() {
+        return Vec::new();
+    }
+
+    let mut dates: BTreeSet<&str> = BTreeSet::new();
+    for (_, by_date) in &active {
+        for &d in by_date.keys() {
+            dates.insert(d);
+        }
+    }
+
+    let total_cost: f64 = active.iter().map(|(h, _)| h.qty * h.avg_cost).sum();
+    let mut last_close: Vec<Option<f64>> = vec![None; active.len()];
+    let mut out = Vec::new();
+
+    for date in dates {
+        for (i, (_, by_date)) in active.iter().enumerate() {
+            if let Some(&c) = by_date.get(date) {
+                last_close[i] = Some(c);
+            }
+        }
+        if last_close.iter().all(|c| c.is_some()) {
+            let value: f64 = active
+                .iter()
+                .zip(last_close.iter())
+                .map(|((h, _), c)| h.qty * c.unwrap_or(0.0))
+                .sum();
+            out.push((date.to_string(), value - total_cost));
+        }
+    }
+    out
+}
+
+fn fmt_short_vnd(v: f64) -> String {
+    let abs = v.abs();
+    let sign = if v < 0.0 { "-" } else if v > 0.0 { "+" } else { "" };
+    if abs >= 1_000_000_000.0 {
+        format!("{sign}{:.1}B", abs / 1_000_000_000.0)
+    } else if abs >= 1_000_000.0 {
+        format!("{sign}{:.1}M", abs / 1_000_000.0)
+    } else if abs >= 1_000.0 {
+        format!("{sign}{:.0}K", abs / 1_000.0)
+    } else {
+        format!("{sign}{abs:.0}")
+    }
+}
+
+pub fn render_portfolio_pnl_chart(
+    frame: &mut Frame,
+    area: Rect,
+    lang: &str,
+    range_days: i64,
+    loading: bool,
+    curve: &[(String, f64)],
+) {
+    let range_lbl = match range_days {
+        90 => "3M",
+        180 => "6M",
+        _ => "12M",
+    };
+    let base_title = format!(" {} ({range_lbl}) ", tr(lang, "pf_pnl_chart"));
+
+    if loading && curve.is_empty() {
+        let p = Paragraph::new(tr(lang, "loading"))
+            .block(Block::default().title(base_title).borders(Borders::ALL));
+        frame.render_widget(p, area);
+        return;
+    }
+    if curve.is_empty() {
+        let p = Paragraph::new(tr(lang, "no_data"))
+            .block(Block::default().title(base_title).borders(Borders::ALL));
+        frame.render_widget(p, area);
+        return;
+    }
+
+    let min_v = curve.iter().map(|(_, v)| *v).fold(f64::INFINITY, f64::min);
+    let max_v = curve.iter().map(|(_, v)| *v).fold(f64::NEG_INFINITY, f64::max);
+    let min_y = min_v.min(0.0);
+    let max_y = max_v.max(0.0);
+    let pad = ((max_y - min_y) * 0.1).max(1_000.0);
+    let lo = min_y - pad;
+    let hi = max_y + pad;
+
+    let last = curve.last().map(|(_, v)| *v).unwrap_or(0.0);
+    let color = if last >= 0.0 {
+        Color::Green
+    } else {
+        Color::Red
+    };
+    let x_max = (curve.len().saturating_sub(1) as f64).max(1.0);
+
+    let data: Vec<(f64, f64)> = curve
+        .iter()
+        .enumerate()
+        .map(|(i, (_, v))| (i as f64, *v))
+        .collect();
+    let zero_line = [(0.0, 0.0), (x_max, 0.0)];
+
+    let mut datasets = vec![Dataset::default()
+        .marker(Marker::Braille)
+        .graph_type(GraphType::Line)
+        .style(Style::default().fg(Color::DarkGray))
+        .data(&zero_line)];
+    datasets.push(
+        Dataset::default()
+            .marker(Marker::Braille)
+            .graph_type(GraphType::Line)
+            .style(Style::default().fg(color))
+            .data(&data),
+    );
+
+    let fmt_date: fn(&str) -> &str = if range_days >= 365 {
+        |d| d.get(..7).unwrap_or(d)
+    } else {
+        |d| d.get(5..).unwrap_or(d)
+    };
+    let first_date = curve.first().map(|(d, _)| fmt_date(d)).unwrap_or("");
+    let mid_date = curve.get(curve.len() / 2).map(|(d, _)| fmt_date(d)).unwrap_or("");
+    let last_date = curve.last().map(|(d, _)| fmt_date(d)).unwrap_or("");
+
+    let title = format!(
+        " {} ({range_lbl}) · {} ₫{} ",
+        tr(lang, "pf_pnl_chart"),
+        fmt_signed_vnd(last),
+        if loading { " …" } else { "" }
+    );
+
+    let chart = Chart::new(datasets)
+        .block(
+            Block::default()
+                .title(Span::styled(
+                    title,
+                    Style::default().fg(color).add_modifier(Modifier::BOLD),
+                ))
+                .borders(Borders::ALL),
+        )
+        .x_axis(Axis::default().bounds([0.0, x_max]).labels(vec![
+            Span::raw(first_date.to_string()),
+            Span::raw(mid_date.to_string()),
+            Span::raw(last_date.to_string()),
+        ]))
+        .y_axis(Axis::default().bounds([lo, hi]).labels(vec![
+            Span::raw(fmt_short_vnd(lo)),
+            Span::raw("0".to_string()),
+            Span::raw(fmt_short_vnd(hi)),
+        ]));
+
+    frame.render_widget(chart, area);
+}
 
 pub fn render_price_preview(
     frame: &mut Frame,
@@ -344,5 +515,71 @@ impl<'a> Widget for VolumeBarChart<'a> {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(symbol: &str, date: &str, close: f64) -> HistoryRow {
+        HistoryRow {
+            symbol: symbol.into(),
+            date: date.into(),
+            open: close,
+            high: close,
+            low: close,
+            close,
+            basic: close,
+            volume: 100.0,
+            foreign_buy_value: 0.0,
+            foreign_sell_value: 0.0,
+            prop_net: None,
+        }
+    }
+
+    #[test]
+    fn test_compute_pnl_curve_forward_fill_and_start() {
+        let holdings = vec![
+            Holding {
+                symbol: "FPT".into(),
+                qty: 100.0,
+                avg_cost: 40_000.0,
+            },
+            Holding {
+                symbol: "VCB".into(),
+                qty: 200.0,
+                avg_cost: 30_000.0,
+            },
+        ];
+        let mut histories = HashMap::new();
+        histories.insert(
+            "FPT".into(),
+            vec![
+                row("FPT", "2026-12-01", 41_000.0),
+                row("FPT", "2026-12-02", 42_000.0),
+                // 2026-12-03 missing -> forward-fills 42,000
+                row("FPT", "2026-12-04", 43_000.0),
+            ],
+        );
+        histories.insert(
+            "VCB".into(),
+            vec![
+                // VCB starts 2026-12-02 -> 2026-12-01 skipped
+                row("VCB", "2026-12-02", 31_000.0),
+                row("VCB", "2026-12-03", 29_500.0),
+                row("VCB", "2026-12-04", 30_000.0),
+            ],
+        );
+
+        let curve = compute_pnl_curve(&holdings, &histories);
+        assert_eq!(curve.len(), 3);
+        // Cost = 100*40k + 200*30k = 10M
+        // 12-02: 100*42k + 200*31k = 10.4M -> +400k
+        assert_eq!(curve[0], ("2026-12-02".into(), 400_000.0));
+        // 12-03: 100*42k (ff) + 200*29.5k = 10.1M -> +100k
+        assert_eq!(curve[1], ("2026-12-03".into(), 100_000.0));
+        // 12-04: 100*43k + 200*30k = 10.3M -> +300k
+        assert_eq!(curve[2], ("2026-12-04".into(), 300_000.0));
     }
 }

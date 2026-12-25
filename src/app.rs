@@ -116,6 +116,10 @@ pub enum AppEvent {
         symbol: String,
         result: Result<Quote, String>,
     },
+    PortfolioHistoryLoaded {
+        days: i64,
+        curve: Vec<(String, f64)>,
+    },
     MarketLoaded(MarketState),
     ScreenerLoaded {
         snapshots: Vec<SignalSnapshot>,
@@ -152,6 +156,9 @@ pub struct App {
     pub pf_selected: usize,
     pub pf_quotes: HashMap<String, Option<Quote>>,
     pub pf_loading: bool,
+    pub pf_range_days: i64,
+    pub pf_history: Vec<(String, f64)>,
+    pub pf_history_loading: bool,
 
     // Preview sparkline cache
     pub preview_cache: HashMap<String, (Instant, Vec<HistoryRow>)>,
@@ -196,6 +203,9 @@ impl App {
             pf_selected: 0,
             pf_quotes: HashMap::new(),
             pf_loading: false,
+            pf_range_days: 90,
+            pf_history: Vec::new(),
+            pf_history_loading: false,
             preview_cache: HashMap::new(),
             preview_symbol: String::new(),
             detail: DetailState::default(),
@@ -406,6 +416,8 @@ impl App {
         let symbols: Vec<String> = self.holdings.iter().map(|h| h.symbol.clone()).collect();
         if symbols.is_empty() {
             self.pf_loading = false;
+            self.pf_history.clear();
+            self.pf_history_loading = false;
             return;
         }
         for sym in symbols {
@@ -419,6 +431,32 @@ impl App {
                 });
             });
         }
+        self.spawn_portfolio_history();
+    }
+
+    pub fn spawn_portfolio_history(&mut self) {
+        if self.holdings.is_empty() {
+            self.pf_history.clear();
+            self.pf_history_loading = false;
+            return;
+        }
+        self.pf_history_loading = true;
+        let client = self.client.clone();
+        let tx = self.tx.clone();
+        let holdings = self.holdings.clone();
+        let days = self.pf_range_days;
+        tokio::spawn(async move {
+            let mut histories: HashMap<String, Vec<HistoryRow>> = HashMap::new();
+            for h in &holdings {
+                if let Ok(rows) = client.get_history_rows(&h.symbol, days).await {
+                    if !rows.is_empty() {
+                        histories.insert(h.symbol.clone(), rows);
+                    }
+                }
+            }
+            let curve = crate::ui::charts::compute_pnl_curve(&holdings, &histories);
+            let _ = tx.send(AppEvent::PortfolioHistoryLoaded { days, curve });
+        });
     }
 
     pub fn open_market(&mut self) {
@@ -590,6 +628,12 @@ impl App {
                 self.pf_quotes.insert(symbol, result.ok());
                 if self.pf_quotes.len() >= self.holdings.len() {
                     self.pf_loading = false;
+                }
+            }
+            AppEvent::PortfolioHistoryLoaded { days, curve } => {
+                if days == self.pf_range_days {
+                    self.pf_history = curve;
+                    self.pf_history_loading = false;
                 }
             }
             AppEvent::MarketLoaded(st) => {
@@ -848,6 +892,14 @@ impl App {
                 }
             }
             KeyCode::Char('r') | KeyCode::Char('R') => self.spawn_portfolio_load(),
+            KeyCode::Char('t') | KeyCode::Char('T') => {
+                self.pf_range_days = match self.pf_range_days {
+                    90 => 180,
+                    180 => 365,
+                    _ => 90,
+                };
+                self.spawn_portfolio_history();
+            }
             KeyCode::Enter => {
                 if let Some(h) = self.holdings.get(self.pf_selected) {
                     self.open_detail(h.symbol.clone());

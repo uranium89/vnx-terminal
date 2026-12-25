@@ -1,6 +1,6 @@
 use crate::app::App;
 use crate::i18n::{fmt_signed_vnd, fmt_vnd, tr};
-use crate::ui::charts::render_price_preview;
+use crate::ui::charts::{render_portfolio_pnl_chart, render_price_preview};
 use crate::ui::split_header_body_footer;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -135,13 +135,27 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     }
     frame.render_stateful_widget(table, body_chunks[0], &mut state);
 
+    let chart_chunks = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(58), Constraint::Percentage(42)])
+        .split(body_chunks[1]);
+
+    render_portfolio_pnl_chart(
+        frame,
+        chart_chunks[0],
+        lang,
+        app.pf_range_days,
+        app.pf_history_loading,
+        &app.pf_history,
+    );
+
     let sel_sym = app
         .holdings
         .get(app.pf_selected)
         .map(|h| h.symbol.as_str())
         .unwrap_or("");
     let preview_rows = app.preview_cache.get(sel_sym).map(|(_, r)| r.as_slice());
-    render_price_preview(frame, body_chunks[1], lang, sel_sym, preview_rows);
+    render_price_preview(frame, chart_chunks[1], lang, sel_sym, preview_rows);
 
     let summary_line = if app.holdings.is_empty() {
         Line::from(format!(" {}", tr(lang, "portfolio_empty")))
