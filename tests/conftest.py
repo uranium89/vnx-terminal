@@ -36,29 +36,47 @@ class FakeClient:
         }
 
     async def get_indicators(self, symbol):
+        if symbol == "FPT":  # cheaper than industry on both multiples
+            return {
+                "P/E": {"value": 8.0, "industry_value": 10.0, "name": "P/E"},
+                "P/B": {"value": 1.8, "industry_value": 2.0, "name": "P/B"},
+                "ROE": {"value": 23.67, "industry_value": 20.59, "name": "ROE"},
+                "EPS": {"value": 5451.89, "industry_value": 5164.0, "name": "EPS"},
+            }
         return {
-            "P/E": {"value": 8.35, "industry_value": 8.55, "name": "P/E"},
-            "P/B": {"value": 2.00, "industry_value": 1.82, "name": "P/B"},
-            "ROE": {"value": 23.67, "industry_value": 20.59, "name": "ROE"},
-            "EPS": {"value": 5451.89, "industry_value": 5164.0, "name": "EPS"},
+            "P/E": {"value": 12.0, "industry_value": 10.0, "name": "P/E"},
+            "P/B": {"value": 2.6, "industry_value": 2.0, "name": "P/B"},
         }
 
     async def get_dividends(self, symbol):
         return [{"year": 2025, "cashDividend": 2000.0, "stockDividend": 15.0}]
 
     async def get_history_rows(self, symbol, days=365):
-        return [
-            {
-                "symbol": symbol,
-                "date": f"2026-{12 - i // 20:02d}-{25 - i % 20:02d}",
-                "open": 45_000.0 + i * 10,
-                "close": 45_950.0,
-                "high": 46_500.0,
-                "low": 45_700.0,
-                "volume": 1_263_700.0,
-            }
-            for i in range(10)
-        ]
+        # 60 sessions: FPT falls (below MA50, 5-day foreign buy streak),
+        # everything else rises (above MA50, no streak)
+        rows = []
+        for i in range(60):
+            if symbol == "FPT":
+                close = 47_000.0 - i * 20
+                foreign = 2_000_000.0 if i >= 55 else 0.0
+            else:
+                close = 40_000.0 + i * 30
+                foreign = 0.0
+            rows.append(
+                {
+                    "symbol": symbol,
+                    "date": f"2026-{10 + i // 30:02d}-{1 + i % 30:02d}",
+                    "open": close + 50,
+                    "close": close,
+                    "high": close + 150,
+                    "low": close - 150,
+                    "volume": 1_263_700.0,
+                    "foreign_buy_value": foreign,
+                    "foreign_sell_value": 1_000_000.0 if foreign == 0 else 0.0,
+                    "prop_net": 5_000_000_000.0 if symbol == "FPT" else None,
+                }
+            )
+        return rows
 
     async def get_posts(self, symbol, limit=20):
         return [
