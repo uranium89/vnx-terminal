@@ -55,6 +55,9 @@ impl App {
                 KeyCode::Char('y') | KeyCode::Char('Y') => {
                     self.spawn_financials_load(sym, "Y".to_string());
                 }
+                KeyCode::Char('b') | KeyCode::Char('B') => {
+                    self.financials.show_berkshire = !self.financials.show_berkshire;
+                }
                 _ => {}
             },
             Screen::Portfolio => self.handle_portfolio_key(key),
@@ -92,9 +95,13 @@ impl App {
                 }
                 KeyCode::Char('q') | KeyCode::Char('Q') => self.should_quit = true,
                 KeyCode::Char('r') | KeyCode::Char('R') => self.spawn_screener_load(),
-                KeyCode::Char(c @ '1'..='4') => {
+                KeyCode::Char(c @ '1'..='5') => {
                     let idx = (c as usize) - ('1' as usize);
                     self.screener.filters[idx] = !self.screener.filters[idx];
+                    self.screener.selected = 0;
+                }
+                KeyCode::Char('g') | KeyCode::Char('G') => {
+                    self.screener.sort_by_berkshire = !self.screener.sort_by_berkshire;
                     self.screener.selected = 0;
                 }
                 KeyCode::Down | KeyCode::Char('j') => {

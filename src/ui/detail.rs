@@ -157,6 +157,46 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         lines.push(kv(tr(lang, "signal_flow"), fmt_streak(lang, sig.foreign_streak)));
     }
 
+    if let Some(bk) = &d.berkshire {
+        lines.push(Line::from(""));
+        let type_lbl = match bk.company_type {
+            crate::berkshire::CompanyType::Bank => tr(lang, "bk_type_bank"),
+            crate::berkshire::CompanyType::NonFinancial => tr(lang, "bk_type_nonfin"),
+        };
+        let (score_s, color) = match bk.score {
+            Some(sc) if sc >= 70 => (format!("{sc}/100"), Color::Green),
+            Some(sc) if sc >= 50 => (format!("{sc}/100"), Color::Yellow),
+            Some(sc) => (format!("{sc}/100"), Color::Red),
+            None => (tr(lang, "na").to_string(), Color::Gray),
+        };
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("{}: ", tr(lang, "bk_title")),
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                score_s,
+                Style::default().fg(color).add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(format!(
+                " · {}/{} · {type_lbl} · {} {}: {}",
+                bk.passed,
+                bk.total_available,
+                bk.red_flags.len(),
+                tr(lang, "bk_red_flags"),
+                if bk.red_flags.is_empty() { "✓" } else { "!" }
+            )),
+        ]));
+        for (rf_key, rf_val) in bk.red_flags.iter().take(2) {
+            lines.push(Line::from(Span::styled(
+                format!("  ! {} ({rf_val})", tr(lang, rf_key)),
+                Style::default().fg(Color::Red),
+            )));
+        }
+    }
+
     if !d.errors.is_empty() {
         lines.push(Line::from(""));
         for e in &d.errors {

@@ -3,13 +3,16 @@ mod keys;
 mod loaders;
 
 use crate::alerts::AlertEngine;
+use crate::berkshire::BerkshireScore;
 use crate::config::{load_portfolio, Config, Holding};
 use crate::feed::market_phase;
 use crate::fireant::{
     Dividend, FinancialPeriod, FireAntClient, Fundamental, HistoryRow, Indicator, IndustrySnapshot,
     Post, Quote, SymbolInfo,
 };
-use crate::signals::{evaluate, SignalSnapshot};
+use crate::signals::SignalSnapshot;
+#[cfg(test)]
+use crate::signals::evaluate;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -65,9 +68,11 @@ pub struct DetailState {
     pub fund: Fundamental,
     pub indicators: HashMap<String, Indicator>,
     pub dividends: Vec<Dividend>,
+    pub financials_y: Vec<FinancialPeriod>,
     pub rows: Vec<HistoryRow>,
     pub posts: Vec<Post>,
     pub signal: Option<SignalSnapshot>,
+    pub berkshire: Option<BerkshireScore>,
     pub errors: Vec<String>,
     pub scroll: u16,
 }
@@ -77,6 +82,7 @@ pub struct FinancialsState {
     pub symbol: String,
     pub period: String, // "Q" | "Y"
     pub loading: bool,
+    pub show_berkshire: bool,
     pub cache: HashMap<String, Vec<FinancialPeriod>>,
     pub error: Option<String>,
 }
@@ -96,8 +102,10 @@ pub struct MarketState {
 pub struct ScreenerState {
     pub loading: bool,
     pub snapshots: Vec<SignalSnapshot>,
+    pub berkshire_scores: HashMap<String, BerkshireScore>,
     pub total_universe: usize,
-    pub filters: [bool; 4],
+    pub filters: [bool; 5],
+    pub sort_by_berkshire: bool,
     pub selected: usize,
 }
 
@@ -107,6 +115,7 @@ pub enum DetailPart {
     Fundamental(Result<Fundamental, String>),
     Indicators(Result<HashMap<String, Indicator>, String>),
     Dividends(Result<Vec<Dividend>, String>),
+    FinancialsY(Result<Vec<FinancialPeriod>, String>),
     Posts(Result<Vec<Post>, String>),
     History(Result<Vec<HistoryRow>, String>),
 }
@@ -131,7 +140,10 @@ pub enum MarketPart {
 #[derive(Debug)]
 pub enum ScreenerPart {
     Universe { total: usize },
-    Item(SignalSnapshot),
+    Item {
+        snapshot: SignalSnapshot,
+        berkshire: BerkshireScore,
+    },
     Done,
 }
 
@@ -333,17 +345,42 @@ impl App {
     }
 
     pub fn filtered_screener(&self) -> Vec<&SignalSnapshot> {
-        self.screener
+        let mut out: Vec<&SignalSnapshot> = self
+            .screener
             .snapshots
             .iter()
             .filter(|s| {
-                self.screener
-                    .filters
+                let pass_signals = self.screener.filters[..4]
                     .iter()
                     .enumerate()
-                    .all(|(i, &on)| !on || crate::signals::matches_filter(s, i))
+                    .all(|(i, &on)| !on || crate::signals::matches_filter(s, i));
+                let pass_bk = !self.screener.filters[4]
+                    || self
+                        .screener
+                        .berkshire_scores
+                        .get(&s.symbol)
+                        .and_then(|b| b.score)
+                        .map(|sc| sc >= 70)
+                        .unwrap_or(false);
+                pass_signals && pass_bk
             })
-            .collect()
+            .collect();
+        if self.screener.sort_by_berkshire {
+            out.sort_by(|a, b| {
+                let sa = self
+                    .screener
+                    .berkshire_scores
+                    .get(&a.symbol)
+                    .and_then(|x| x.score);
+                let sb = self
+                    .screener
+                    .berkshire_scores
+                    .get(&b.symbol)
+                    .and_then(|x| x.score);
+                sb.cmp(&sa).then_with(|| a.symbol.cmp(&b.symbol))
+            });
+        }
+        out
     }
 
 }
@@ -422,17 +459,41 @@ mod tests {
         // Stale item ignored
         app.handle_event(AppEvent::ScreenerPart {
             req_id: 1,
-            part: ScreenerPart::Item(make_snap("ZZZ")),
+            part: ScreenerPart::Item {
+                snapshot: make_snap("ZZZ"),
+                berkshire: crate::berkshire::evaluate_berkshire(
+                    &HashMap::new(),
+                    &Fundamental::default(),
+                    &[],
+                    &[],
+                ),
+            },
         });
         assert!(app.screener.snapshots.is_empty());
 
         app.handle_event(AppEvent::ScreenerPart {
             req_id: 2,
-            part: ScreenerPart::Item(make_snap("VNM")),
+            part: ScreenerPart::Item {
+                snapshot: make_snap("VNM"),
+                berkshire: crate::berkshire::evaluate_berkshire(
+                    &HashMap::new(),
+                    &Fundamental::default(),
+                    &[],
+                    &[],
+                ),
+            },
         });
         app.handle_event(AppEvent::ScreenerPart {
             req_id: 2,
-            part: ScreenerPart::Item(make_snap("ACB")),
+            part: ScreenerPart::Item {
+                snapshot: make_snap("ACB"),
+                berkshire: crate::berkshire::evaluate_berkshire(
+                    &HashMap::new(),
+                    &Fundamental::default(),
+                    &[],
+                    &[],
+                ),
+            },
         });
         assert!(app.screener.loading);
         assert_eq!(

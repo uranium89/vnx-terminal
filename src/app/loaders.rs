@@ -1,4 +1,5 @@
 use super::{App, AppEvent, DetailPart, DetailState, FinancialsState, MarketPart, MarketState, Screen, ScreenerPart};
+use crate::berkshire::evaluate_berkshire;
 use crate::config::load_portfolio;
 use crate::fireant::HistoryRow;
 use crate::signals::evaluate;
@@ -31,7 +32,7 @@ impl App {
         self.detail = DetailState {
             symbol: sym.clone(),
             loading: true,
-            pending_parts: 6,
+            pending_parts: 7,
             ..Default::default()
         };
         self.stack.push(Screen::Detail(sym.clone()));
@@ -42,7 +43,7 @@ impl App {
         self.detail_req_id = self.detail_req_id.wrapping_add(1);
         let req_id = self.detail_req_id;
         self.detail.loading = true;
-        self.detail.pending_parts = 6;
+        self.detail.pending_parts = 7;
         self.detail.errors.clear();
 
         let client = self.client.clone();
@@ -103,6 +104,20 @@ impl App {
         {
             let (c, tx, s) = (client.clone(), tx.clone(), symbol.clone());
             tokio::spawn(async move {
+                let res = c
+                    .get_financials(&s, "Y")
+                    .await
+                    .map_err(|e| format!("financials: {e}"));
+                let _ = tx.send(AppEvent::DetailPart {
+                    req_id,
+                    symbol: s,
+                    part: DetailPart::FinancialsY(res),
+                });
+            });
+        }
+        {
+            let (c, tx, s) = (client.clone(), tx.clone(), symbol.clone());
+            tokio::spawn(async move {
                 let res = c.get_posts(&s, 20).await.map_err(|e| format!("news: {e}"));
                 let _ = tx.send(AppEvent::DetailPart {
                     req_id,
@@ -132,6 +147,7 @@ impl App {
             symbol: symbol.clone(),
             period: "Q".to_string(),
             loading: true,
+            show_berkshire: false,
             cache: HashMap::new(),
             error: None,
         };
@@ -355,6 +371,7 @@ impl App {
         let req_id = self.screener_req_id;
         self.screener.loading = true;
         self.screener.snapshots.clear();
+        self.screener.berkshire_scores.clear();
         self.screener.total_universe = 0;
         self.screener.selected = 0;
         let client = self.client.clone();
@@ -385,12 +402,22 @@ impl App {
                 .map(|sym| {
                     let c = client.clone();
                     async move {
-                        let (ind_res, rows_res) =
-                            tokio::join!(c.get_indicators(&sym), c.get_history_rows(&sym, 90));
+                        let (ind_res, rows_res, fund_res, fin_res, div_res) = tokio::join!(
+                            c.get_indicators(&sym),
+                            c.get_history_rows(&sym, 90),
+                            c.get_fundamental(&sym),
+                            c.get_financials(&sym, "Y"),
+                            c.get_dividends(&sym),
+                        );
                         let ind = ind_res.unwrap_or_default();
                         let rows = rows_res.unwrap_or_default();
-                        if !ind.is_empty() || !rows.is_empty() {
-                            Some(evaluate(&sym, &ind, &rows))
+                        let fund = fund_res.unwrap_or_default();
+                        let fins = fin_res.unwrap_or_default();
+                        let divs = div_res.unwrap_or_default();
+                        if !ind.is_empty() || !rows.is_empty() || !fins.is_empty() {
+                            let snapshot = evaluate(&sym, &ind, &rows);
+                            let berkshire = evaluate_berkshire(&ind, &fund, &fins, &divs);
+                            Some((snapshot, berkshire))
                         } else {
                             None
                         }
@@ -398,10 +425,13 @@ impl App {
                 })
                 .buffer_unordered(5);
             while let Some(item) = futs.next().await {
-                if let Some(snap) = item {
+                if let Some((snapshot, berkshire)) = item {
                     let _ = tx.send(AppEvent::ScreenerPart {
                         req_id,
-                        part: ScreenerPart::Item(snap),
+                        part: ScreenerPart::Item {
+                            snapshot,
+                            berkshire,
+                        },
                     });
                 }
             }
