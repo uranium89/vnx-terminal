@@ -13,6 +13,7 @@ Verified API facts baked in here (see AGENTS.md):
 from __future__ import annotations
 
 import datetime as dt
+import html as html_mod
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
@@ -172,12 +173,12 @@ class FireAntClient:
             return []
         out = []
         for item in data:
-            title = item.get("title") or item.get("linkTitle") or ""
-            content = item.get("content") or item.get("originalContent") or ""
+            title = html_mod.unescape(item.get("title") or item.get("linkTitle") or "")
+            content = html_mod.unescape(item.get("content") or item.get("originalContent") or "")
             out.append(
                 {
                     "id": item.get("postID"),
-                    "author": (item.get("user") or {}).get("name") or "FireAnt",
+                    "author": html_mod.unescape((item.get("user") or {}).get("name") or "FireAnt"),
                     "title": title or content,
                     "date": str(item.get("date") or "")[:16].replace("T", " "),
                 }
