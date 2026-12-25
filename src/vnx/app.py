@@ -1,21 +1,85 @@
-"""Textual application entry point — app shell (screens arrive in later issues)."""
+"""Textual application entry point."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import datetime as dt
 
 from textual.app import App
-from textual.widgets import Static
 
-from .config import load_config
+from . import i18n
+from .config import Config, load_config
+from .feed import PollingFeed
+from .fireant import FireAntClient, Quote, TZ_VN
+from .screens.watchlist import WatchlistScreen
 
 
 class VnxApp(App):
-    TITLE = "vnx-terminal"
+    CSS = """
+    #board { height: 1fr; }
+    #status { dock: bottom; height: auto; padding: 0 1; background: $panel; }
+    """
 
-    def compose(self):
-        yield Static("vnx-terminal")
+    BINDINGS = [("q", "quit", "Quit")]
+
+    def __init__(
+        self,
+        config: Config,
+        client: FireAntClient | None = None,
+        feed: PollingFeed | None = None,
+    ) -> None:
+        super().__init__()
+        self.config = config
+        self.client = client or FireAntClient()
+        self.feed = feed
+        # shared state mutated by the feed, drained by screens on a timer
+        self.quotes: dict[str, Quote] = {}
+        self.failed: dict[str, bool] = {}
+        self.phase: str = "closed"
+        self.last_update: str | None = None  # HH:MM:SS of last refresh
+        self.last_session_date: str | None = None
+        self._feed_task: asyncio.Task | None = None
+
+    def on_mount(self) -> None:
+        i18n.set_lang(self.config.language)
+        self.push_screen(WatchlistScreen(self))
+        if self.feed is None:
+            self.feed = PollingFeed(
+                self.client,
+                self.config.watchlist,
+                on_quote=self._on_quote,
+                on_error=self._on_error,
+                on_phase=self._on_phase,
+                interval=self.config.poll_interval,
+            )
+        self._feed_task = asyncio.create_task(self.feed.run())
+
+    # ---- feed callbacks (same event loop, mutate state only) -------------
+
+    def _on_quote(self, quote: Quote) -> None:
+        self.failed[quote.symbol] = False
+        self.quotes[quote.symbol] = quote
+        self.last_session_date = quote.date
+        self.last_update = dt.datetime.now(TZ_VN).strftime("%H:%M:%S")
+
+    def _on_error(self, symbol: str, exc: Exception) -> None:
+        self.failed[symbol] = True
+
+    def _on_phase(self, phase: str) -> None:
+        self.phase = phase
+
+    async def on_unmount(self) -> None:
+        if self._feed_task:
+            self._feed_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._feed_task
+        with contextlib.suppress(Exception):
+            await self.client.aclose()
 
 
 def main() -> None:
-    load_config()  # creates ~/.config/vnx/config.yaml with defaults on first run
-    VnxApp().run()
+    VnxApp(load_config()).run()
 
 
 if __name__ == "__main__":
