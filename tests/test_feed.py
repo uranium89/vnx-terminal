@@ -71,7 +71,7 @@ async def test_run_refreshes_at_interval_when_open(monkeypatch):
 
     feed = PollingFeed(CountingClient(), ["FPT"], on_quote=lambda q: None,
                        on_error=lambda s, e: None, on_phase=lambda p: None,
-                       interval=0.05)
+                       interval=0.05, stagger=0.0)
     task = asyncio.create_task(feed.run())
     await asyncio.sleep(0.3)
     task.cancel()
