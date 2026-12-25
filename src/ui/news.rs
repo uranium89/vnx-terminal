@@ -1,8 +1,8 @@
 use crate::app::App;
 use crate::i18n::tr;
-use crate::ui::split_header_body_footer;
+use crate::ui::{split_header_body_footer, theme};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui::Frame;
@@ -15,32 +15,24 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     let title = if n.loading {
         format!(
             " {} · {} {}/{} · {}",
-            tr(lang, "mkt_news_title"),
+            theme::breadcrumb(app),
             tr(lang, "mkt_news_page"),
             n.page,
             n.total_pages,
             tr(lang, "loading")
         )
     } else if let Some(err) = &n.error {
-        format!(" {} · {err}", tr(lang, "mkt_news_title"))
+        format!(" {} · {err}", theme::breadcrumb(app))
     } else {
         format!(
             " {} · {} {}/{}",
-            tr(lang, "mkt_news_title"),
+            theme::breadcrumb(app),
             tr(lang, "mkt_news_page"),
             n.page,
             n.total_pages
         )
     };
-    frame.render_widget(
-        Paragraph::new(title).style(
-            Style::default()
-                .bg(Color::Rgb(20, 45, 80))
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        ),
-        header_area,
-    );
+    frame.render_widget(Paragraph::new(title).style(theme::header_style()), header_area);
 
     let cols = Layout::default()
         .direction(Direction::Horizontal)
@@ -49,9 +41,14 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
 
     // Left: Paginated news list
     let list_border = if !n.reading {
-        Color::Cyan
+        theme::BORDER_ACTIVE
     } else {
-        Color::DarkGray
+        theme::BORDER_INACTIVE
+    };
+    let list_title = if !n.reading {
+        format!(" {} [{}] ", tr(lang, "mkt_news_list"), tr(lang, "active_pane"))
+    } else {
+        format!(" {} ", tr(lang, "mkt_news_list"))
     };
     let items: Vec<ListItem> = if n.items.is_empty() {
         vec![ListItem::new(tr(
@@ -69,15 +66,15 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
                 let mut meta = vec![
                     Span::styled(
                         format!("{} ", it.date),
-                        Style::default().fg(Color::DarkGray),
+                        Style::default().fg(theme::TEXT_MUTED),
                     ),
-                    Span::styled(format!("[{src}]"), Style::default().fg(Color::Cyan)),
+                    Span::styled(format!("[{src}]"), Style::default().fg(theme::ACCENT)),
                 ];
                 if !it.tag_codes.is_empty() {
                     meta.push(Span::styled(
                         format!(" {}", it.tag_codes),
                         Style::default()
-                            .fg(Color::Yellow)
+                            .fg(theme::STATUS_WARN)
                             .add_modifier(Modifier::BOLD),
                     ));
                 }
@@ -93,15 +90,11 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     let list = List::new(items)
         .block(
             Block::default()
-                .title(format!(" {} ", tr(lang, "mkt_news_list")))
+                .title(list_title)
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(list_border)),
         )
-        .highlight_style(
-            Style::default()
-                .bg(Color::Rgb(40, 60, 90))
-                .add_modifier(Modifier::BOLD),
-        )
+        .highlight_style(theme::highlight_style())
         .highlight_symbol("▸ ");
 
     let mut state = ListState::default();
@@ -112,16 +105,21 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
 
     // Right: Article reader
     let reader_border = if n.reading {
-        Color::Cyan
+        theme::BORDER_ACTIVE
     } else {
-        Color::DarkGray
+        theme::BORDER_INACTIVE
+    };
+    let reader_active = if n.reading {
+        format!(" [{}]", tr(lang, "active_pane"))
+    } else {
+        String::new()
     };
     let mut reader_lines: Vec<Line> = Vec::new();
     if let Some(art) = &n.article {
         reader_lines.push(Line::from(Span::styled(
             art.title.as_str(),
             Style::default()
-                .fg(Color::White)
+                .fg(theme::TEXT_PRIMARY)
                 .add_modifier(Modifier::BOLD),
         )));
         let mut meta = format!("{} · {} {}", art.source, art.date, art.time);
@@ -130,12 +128,12 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         }
         reader_lines.push(Line::from(Span::styled(
             meta,
-            Style::default().fg(Color::Cyan),
+            Style::default().fg(theme::ACCENT),
         )));
         if !art.url.is_empty() {
             reader_lines.push(Line::from(Span::styled(
                 art.url.as_str(),
-                Style::default().fg(Color::DarkGray),
+                Style::default().fg(theme::TEXT_MUTED),
             )));
         }
         reader_lines.push(Line::from(""));
@@ -143,7 +141,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
             reader_lines.push(Line::from(Span::styled(
                 art.abstract_text.as_str(),
                 Style::default()
-                    .fg(Color::Yellow)
+                    .fg(theme::STATUS_WARN)
                     .add_modifier(Modifier::ITALIC),
             )));
             reader_lines.push(Line::from(""));
@@ -159,7 +157,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     } else {
         reader_lines.push(Line::from(Span::styled(
             tr(lang, "mkt_news_pick"),
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(theme::TEXT_MUTED),
         )));
     }
 
@@ -168,9 +166,10 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
             .block(
                 Block::default()
                     .title(format!(
-                        " {} {}",
+                        " {}{}{} ",
                         tr(lang, "mkt_news_article"),
-                        if n.detail_loading { "…" } else { "" }
+                        if n.detail_loading { " …" } else { "" },
+                        reader_active
                     ))
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(reader_border)),

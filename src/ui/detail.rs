@@ -1,9 +1,9 @@
 use crate::app::App;
 use crate::i18n::{fmt_div_row, fmt_num, fmt_streak, fmt_vnd, tr};
 use crate::ui::charts::{CandlestickChart, VolumeBarChart};
-use crate::ui::split_header_body_footer;
+use crate::ui::{split_header_body_footer, theme};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, Wrap};
 use ratatui::Frame;
@@ -14,7 +14,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     let (header_area, body_area, footer_area) = split_header_body_footer(area, 2, 2);
 
     let title = if d.loading {
-        format!(" {} — {}", d.symbol, tr(lang, "loading"))
+        format!(" {} — {}", theme::breadcrumb(app), tr(lang, "loading"))
     } else {
         let name = if d.info.name.is_empty() {
             &d.symbol
@@ -26,14 +26,9 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         } else {
             &d.info.exchange
         };
-        format!(" {} — {name} ({ex})", d.symbol)
+        format!(" {} — {name} ({ex})", theme::breadcrumb(app))
     };
-    let header = Paragraph::new(title).style(
-        Style::default()
-            .bg(Color::Rgb(20, 45, 80))
-            .fg(Color::White)
-            .add_modifier(Modifier::BOLD),
-    );
+    let header = Paragraph::new(title).style(theme::header_style());
     frame.render_widget(header, header_area);
 
     // Body: top (facts + charts) / bottom (news)
@@ -120,7 +115,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
             tr(lang, "div_history"),
-            Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+            Style::default().fg(theme::ACCENT).add_modifier(Modifier::BOLD),
         )));
         for div in &d.dividends {
             lines.push(Line::from(fmt_div_row(
@@ -164,16 +159,16 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
             crate::berkshire::CompanyType::NonFinancial => tr(lang, "bk_type_nonfin"),
         };
         let (score_s, color) = match bk.score {
-            Some(sc) if sc >= 70 => (format!("{sc}/100"), Color::Green),
-            Some(sc) if sc >= 50 => (format!("{sc}/100"), Color::Yellow),
-            Some(sc) => (format!("{sc}/100"), Color::Red),
-            None => (tr(lang, "na").to_string(), Color::Gray),
+            Some(sc) if sc >= 70 => (format!("{sc}/100"), theme::STATUS_UP),
+            Some(sc) if sc >= 50 => (format!("{sc}/100"), theme::STATUS_WARN),
+            Some(sc) => (format!("{sc}/100"), theme::STATUS_DOWN),
+            None => (tr(lang, "na").to_string(), theme::TEXT_LABEL),
         };
         lines.push(Line::from(vec![
             Span::styled(
                 format!("{}: ", tr(lang, "bk_title")),
                 Style::default()
-                    .fg(Color::Cyan)
+                    .fg(theme::ACCENT)
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
@@ -192,7 +187,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         for (rf_key, rf_val) in bk.red_flags.iter().take(2) {
             lines.push(Line::from(Span::styled(
                 format!("  ! {} ({rf_val})", tr(lang, rf_key)),
-                Style::default().fg(Color::Red),
+                Style::default().fg(theme::STATUS_ERROR),
             )));
         }
     }
@@ -226,13 +221,18 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         for e in &d.errors {
             lines.push(Line::from(Span::styled(
                 e.as_str(),
-                Style::default().fg(Color::Yellow),
+                Style::default().fg(theme::STATUS_WARN),
             )));
         }
     }
 
+    let facts_title = if d.scroll > 0 {
+        format!(" ↕ +{} ", d.scroll)
+    } else {
+        String::new()
+    };
     let facts = Paragraph::new(lines)
-        .block(Block::default().borders(Borders::ALL))
+        .block(Block::default().title(facts_title).borders(Borders::ALL))
         .wrap(Wrap { trim: false })
         .scroll((d.scroll, 0));
     frame.render_widget(facts, top_chunks[0]);
@@ -259,18 +259,25 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     );
 
     // News table
-    let news_rows: Vec<Row> = d
-        .posts
-        .iter()
-        .map(|p| {
-            Row::new(vec![
-                Cell::from(p.date.as_str()).style(Style::default().fg(Color::DarkGray)),
-                Cell::from(p.author.chars().take(18).collect::<String>())
-                    .style(Style::default().fg(Color::Cyan)),
-                Cell::from(p.title.as_str()),
-            ])
-        })
-        .collect();
+    let news_rows: Vec<Row> = if d.posts.is_empty() {
+        vec![Row::new(vec![Cell::from(tr(
+            lang,
+            if d.loading { "loading" } else { "no_data" },
+        ))
+        .style(Style::default().fg(theme::TEXT_MUTED))])]
+    } else {
+        d.posts
+            .iter()
+            .map(|p| {
+                Row::new(vec![
+                    Cell::from(p.date.as_str()).style(Style::default().fg(theme::TEXT_MUTED)),
+                    Cell::from(p.author.chars().take(18).collect::<String>())
+                        .style(Style::default().fg(theme::ACCENT)),
+                    Cell::from(p.title.as_str()),
+                ])
+            })
+            .collect()
+    };
     let news_table = Table::new(
         news_rows,
         [

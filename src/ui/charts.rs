@@ -343,7 +343,9 @@ impl<'a> Widget for CandlestickChart<'a> {
             let price = hi - (row_idx as f64 / (plot_h.max(1) - 1).max(1) as f64) * total_span;
             let y = inner.y + row_idx as u16;
             for x in inner.x..inner.x + plot_w as u16 {
-                buf[(x, y)].set_symbol("·").set_style(Style::default().fg(Color::Rgb(50, 50, 60)));
+                buf[(x, y)]
+                    .set_symbol("·")
+                    .set_style(Style::default().fg(crate::ui::theme::CHART_GRID));
             }
             let lbl = format!("{:>8}", fmt_vnd(price));
             buf.set_string(

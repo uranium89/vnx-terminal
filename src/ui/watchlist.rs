@@ -1,9 +1,9 @@
 use crate::app::App;
 use crate::i18n::{fmt_num, fmt_status, fmt_vnd, tr};
 use crate::ui::charts::render_price_preview;
-use crate::ui::split_header_body_footer;
+use crate::ui::{split_header_body_footer, theme};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState};
 use ratatui::Frame;
@@ -29,15 +29,9 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         )
     };
     let header_style = if app.net_error {
-        Style::default()
-            .bg(Color::Rgb(110, 70, 0))
-            .fg(Color::White)
-            .add_modifier(Modifier::BOLD)
+        theme::header_offline_style()
     } else {
-        Style::default()
-            .bg(Color::Rgb(20, 45, 80))
-            .fg(Color::White)
-            .add_modifier(Modifier::BOLD)
+        theme::header_style()
     };
     let header = Paragraph::new(format!(" VNX  ·  G: {}  ·  {status}", tr(lang, order_key)))
         .style(header_style);
@@ -58,13 +52,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         tr(lang, "col_volume"),
     ]
     .into_iter()
-    .map(|h| {
-        Cell::from(h).style(
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-        )
-    });
+    .map(|h| Cell::from(h).style(theme::col_header_style()));
 
     let rows: Vec<Row> = list
         .iter()
@@ -82,23 +70,18 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
                     ])
                 }
                 Some(q) => {
-                    let color = if q.change > 0.0 {
-                        Color::Green
-                    } else if q.change < 0.0 {
-                        Color::Red
-                    } else {
-                        Color::Yellow
-                    };
+                    let color = theme::change_color(q.change);
+                    let glyph = theme::change_glyph(q.change);
                     let last_cell = if failed {
                         Cell::from(format!("{} · {}", fmt_vnd(q.last), tr(lang, "stale")))
-                            .style(Style::default().fg(Color::Yellow))
+                            .style(Style::default().fg(theme::STATUS_WARN))
                     } else {
                         Cell::from(fmt_vnd(q.last)).style(Style::default().fg(color))
                     };
                     Row::new(vec![
                         Cell::from(sym.as_str()).style(Style::default().add_modifier(Modifier::BOLD)),
                         last_cell,
-                        Cell::from(format!("{:+}", q.change.round() as i64))
+                        Cell::from(format!("{glyph} {:+}", q.change.round() as i64))
                             .style(Style::default().fg(color)),
                         Cell::from(format!("{:+.2}%", q.pct))
                             .style(Style::default().fg(color)),
@@ -125,11 +108,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
             .title(format!(" {} ", tr(lang, "app_title")))
             .borders(Borders::ALL),
     )
-    .row_highlight_style(
-        Style::default()
-            .bg(Color::Rgb(40, 60, 90))
-            .add_modifier(Modifier::BOLD),
-    )
+    .row_highlight_style(theme::highlight_style())
     .highlight_symbol("▸ ");
 
     let mut state = TableState::default();
@@ -150,11 +129,11 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     let footer = Paragraph::new(vec![
         Line::from(Span::styled(
             format!(" {}", tr(lang, "hints")),
-            Style::default().fg(Color::White),
+            Style::default().fg(theme::TEXT_PRIMARY),
         )),
         Line::from(Span::styled(
             format!(" {}", tr(lang, "disclaimer")),
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(theme::TEXT_MUTED),
         )),
     ])
     .block(Block::default().borders(Borders::TOP));

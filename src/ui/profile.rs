@@ -1,8 +1,8 @@
 use crate::app::App;
 use crate::i18n::{fmt_num, fmt_vnd, tr};
-use crate::ui::split_header_body_footer;
+use crate::ui::{split_header_body_footer, theme};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, Wrap};
 use ratatui::Frame;
@@ -22,16 +22,8 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         } else {
             &d.info.name
         });
-    let title = format!(" {} — {name} · {}", d.symbol, tr(lang, "pf_title"));
-    frame.render_widget(
-        Paragraph::new(title).style(
-            Style::default()
-                .bg(Color::Rgb(20, 45, 80))
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        ),
-        header_area,
-    );
+    let title = format!(" {} — {name}", theme::breadcrumb(app));
+    frame.render_widget(Paragraph::new(title).style(theme::header_style()), header_area);
 
     let cols = Layout::default()
         .direction(Direction::Horizontal)
@@ -43,7 +35,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     if let Some(p) = &d.profile {
         lines.push(Line::from(Span::styled(
             tr(lang, "pf_overview"),
-            Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+            Style::default().fg(theme::ACCENT).add_modifier(Modifier::BOLD),
         )));
         if p.overview.is_empty() {
             lines.push(Line::from(tr(lang, "no_data")));
@@ -59,7 +51,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
             lines.push(Line::from(""));
             lines.push(Line::from(Span::styled(
                 tr(lang, "pf_business_areas"),
-                Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+                Style::default().fg(theme::ACCENT).add_modifier(Modifier::BOLD),
             )));
             for line in p.business_areas.lines() {
                 lines.push(Line::from(line.to_string()));
@@ -69,7 +61,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
             tr(lang, "pf_general"),
-            Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+            Style::default().fg(theme::ACCENT).add_modifier(Modifier::BOLD),
         )));
         let kv = |k: &str, v: String| {
             Line::from(vec![
@@ -105,13 +97,14 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         lines.push(Line::from(tr(lang, "no_data")));
     }
 
+    let overview_title = if d.profile_scroll > 0 {
+        format!(" {} · ↕ +{} ", tr(lang, "pf_overview"), d.profile_scroll)
+    } else {
+        format!(" {} ", tr(lang, "pf_overview"))
+    };
     frame.render_widget(
         Paragraph::new(lines)
-            .block(
-                Block::default()
-                    .title(format!(" {} ", tr(lang, "pf_overview")))
-                    .borders(Borders::ALL),
-            )
+            .block(Block::default().title(overview_title).borders(Borders::ALL))
             .wrap(Wrap { trim: false })
             .scroll((d.profile_scroll, 0)),
         cols[0],
@@ -142,17 +135,17 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         let own_lines = vec![
             Line::from(""),
             Line::from(vec![
-                Span::styled("█".repeat(state_w), Style::default().fg(Color::Yellow)),
-                Span::styled("█".repeat(foreign_w), Style::default().fg(Color::Cyan)),
-                Span::styled("█".repeat(other_w), Style::default().fg(Color::Green)),
+                Span::styled("█".repeat(state_w), Style::default().fg(theme::STATUS_WARN)),
+                Span::styled("█".repeat(foreign_w), Style::default().fg(theme::ACCENT)),
+                Span::styled("█".repeat(other_w), Style::default().fg(theme::STATUS_UP)),
             ]),
             Line::from(""),
             Line::from(vec![
-                Span::styled("■ ", Style::default().fg(Color::Yellow)),
+                Span::styled("■ ", Style::default().fg(theme::STATUS_WARN)),
                 Span::raw(format!("{}: {:.1}%   ", tr(lang, "own_state"), state * 100.0)),
-                Span::styled("■ ", Style::default().fg(Color::Cyan)),
+                Span::styled("■ ", Style::default().fg(theme::ACCENT)),
                 Span::raw(format!("{}: {:.1}%   ", tr(lang, "own_foreign"), foreign * 100.0)),
-                Span::styled("■ ", Style::default().fg(Color::Green)),
+                Span::styled("■ ", Style::default().fg(theme::STATUS_UP)),
                 Span::raw(format!("{}: {:.1}%", tr(lang, "own_other"), other * 100.0)),
             ]),
         ];
@@ -186,15 +179,15 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
                     "—".to_string()
                 };
                 let name_color = if h.is_foreigner {
-                    Color::Cyan
+                    theme::ACCENT
                 } else if h.is_organization {
-                    Color::Yellow
+                    theme::STATUS_WARN
                 } else {
-                    Color::White
+                    theme::TEXT_PRIMARY
                 };
                 Row::new(vec![
                     Cell::from(h.name.as_str()).style(Style::default().fg(name_color)),
-                    Cell::from(tag).style(Style::default().fg(Color::DarkGray)),
+                    Cell::from(tag).style(Style::default().fg(theme::TEXT_MUTED)),
                     Cell::from(format!("{}M", fmt_num(h.shares / 1e6, 2))),
                     Cell::from(format!("{:.2}%", h.ownership * 100.0))
                         .style(Style::default().add_modifier(Modifier::BOLD)),
@@ -203,6 +196,11 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
             .collect()
     };
 
+    let holders_title = if d.holders.len() > 15 {
+        format!(" {} (15 / {}) ", tr(lang, "pf_holders"), d.holders.len())
+    } else {
+        format!(" {} ({}) ", tr(lang, "pf_holders"), d.holders.len())
+    };
     let holders_table = Table::new(
         holder_rows,
         [
@@ -213,16 +211,12 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         ],
     )
     .header(Row::new(vec![
-        Cell::from(tr(lang, "holder_name")).style(Style::default().fg(Color::Cyan)),
-        Cell::from(tr(lang, "holder_role")).style(Style::default().fg(Color::Cyan)),
-        Cell::from(tr(lang, "col_qty")).style(Style::default().fg(Color::Cyan)),
-        Cell::from("%").style(Style::default().fg(Color::Cyan)),
+        Cell::from(tr(lang, "holder_name")).style(theme::col_header_style()),
+        Cell::from(tr(lang, "holder_role")).style(theme::col_header_style()),
+        Cell::from(tr(lang, "col_qty")).style(theme::col_header_style()),
+        Cell::from("%").style(theme::col_header_style()),
     ]))
-    .block(
-        Block::default()
-            .title(format!(" {} ({}) ", tr(lang, "pf_holders"), d.holders.len()))
-            .borders(Borders::ALL),
-    );
+    .block(Block::default().title(holders_title).borders(Borders::ALL));
     frame.render_widget(holders_table, right_rows[1]);
 
     frame.render_widget(

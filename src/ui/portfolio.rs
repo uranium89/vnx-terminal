@@ -1,9 +1,9 @@
 use crate::app::App;
 use crate::i18n::{fmt_signed_vnd, fmt_vnd, tr};
 use crate::ui::charts::{render_portfolio_pnl_chart, render_price_preview};
-use crate::ui::split_header_body_footer;
+use crate::ui::{split_header_body_footer, theme};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState};
 use ratatui::Frame;
@@ -13,20 +13,16 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     let (header_area, body_area, footer_area) = split_header_body_footer(area, 2, 3);
 
     let header = Paragraph::new(format!(
-        " {}{}",
-        tr(lang, "portfolio_title"),
+        " {}  ·  [{}D]{}",
+        theme::breadcrumb(app),
+        app.pf_range_days,
         if app.pf_loading {
             format!(" · {}", tr(lang, "loading"))
         } else {
             String::new()
         }
     ))
-    .style(
-        Style::default()
-            .bg(Color::Rgb(20, 45, 80))
-            .fg(Color::White)
-            .add_modifier(Modifier::BOLD),
-    );
+    .style(theme::header_style());
     frame.render_widget(header, header_area);
 
     let body_chunks = Layout::default()
@@ -46,15 +42,20 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
             let quote = app.pf_quotes.get(&h.symbol).and_then(|q| q.as_ref());
             match quote {
                 None => {
-                    if app.pf_quotes.contains_key(&h.symbol) {
+                    let status_cell = if app.pf_quotes.contains_key(&h.symbol) {
                         unpriced += 1;
-                    }
+                        Cell::from(tr(lang, "na")).style(Style::default().fg(theme::STATUS_WARN))
+                    } else if app.pf_loading {
+                        Cell::from("…").style(Style::default().fg(theme::TEXT_MUTED))
+                    } else {
+                        Cell::from(tr(lang, "na")).style(Style::default().fg(theme::TEXT_MUTED))
+                    };
                     Row::new(vec![
                         Cell::from(h.symbol.as_str())
                             .style(Style::default().add_modifier(Modifier::BOLD)),
                         Cell::from(fmt_vnd(h.qty)),
                         Cell::from(fmt_vnd(h.avg_cost)),
-                        Cell::from(tr(lang, "na")),
+                        status_cell,
                         Cell::from(""),
                         Cell::from(""),
                         Cell::from(""),
@@ -68,13 +69,8 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
                     total_value += value;
                     total_cost += cost;
                     total_pnl += pnl;
-                    let color = if pnl > 0.0 {
-                        Color::Green
-                    } else if pnl < 0.0 {
-                        Color::Red
-                    } else {
-                        Color::White
-                    };
+                    let color = theme::change_color(pnl);
+                    let glyph = theme::change_glyph(pnl);
                     Row::new(vec![
                         Cell::from(h.symbol.as_str())
                             .style(Style::default().add_modifier(Modifier::BOLD)),
@@ -82,7 +78,8 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
                         Cell::from(fmt_vnd(h.avg_cost)),
                         Cell::from(fmt_vnd(q.last)),
                         Cell::from(fmt_vnd(value)),
-                        Cell::from(fmt_signed_vnd(pnl)).style(Style::default().fg(color)),
+                        Cell::from(format!("{glyph} {}", fmt_signed_vnd(pnl)))
+                            .style(Style::default().fg(color)),
                         Cell::from(format!("{pct:+.2}%")).style(Style::default().fg(color)),
                     ])
                 }
@@ -100,13 +97,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         "col_pct",
     ]
     .into_iter()
-    .map(|k| {
-        Cell::from(tr(lang, k)).style(
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-        )
-    });
+    .map(|k| Cell::from(tr(lang, k)).style(theme::col_header_style()));
 
     let table = Table::new(
         rows,
@@ -122,11 +113,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     )
     .header(Row::new(header_cells).height(1))
     .block(Block::default().borders(Borders::ALL))
-    .row_highlight_style(
-        Style::default()
-            .bg(Color::Rgb(40, 60, 90))
-            .add_modifier(Modifier::BOLD),
-    )
+    .row_highlight_style(theme::highlight_style())
     .highlight_symbol("▸ ");
 
     let mut state = TableState::default();
@@ -165,13 +152,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         } else {
             0.0
         };
-        let color = if total_pnl > 0.0 {
-            Color::Green
-        } else if total_pnl < 0.0 {
-            Color::Red
-        } else {
-            Color::White
-        };
+        let color = theme::change_color(total_pnl);
         let mut spans = vec![
             Span::styled(
                 format!(" {}: ", tr(lang, "total")),
@@ -189,7 +170,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
             } else {
                 format!("  ·  Chưa tính {unpriced} mã thiếu giá")
             };
-            spans.push(Span::styled(note, Style::default().fg(Color::Yellow)));
+            spans.push(Span::styled(note, Style::default().fg(theme::STATUS_WARN)));
         }
         Line::from(spans)
     };
@@ -198,7 +179,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         summary_line,
         Line::from(Span::styled(
             format!(" {}", tr(lang, "position_keys")),
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(theme::TEXT_MUTED),
         )),
     ])
     .block(Block::default().borders(Borders::TOP));

@@ -1,9 +1,9 @@
 use crate::app::App;
 use crate::berkshire::{CompanyType, Pillar};
 use crate::i18n::tr;
-use crate::ui::split_header_body_footer;
+use crate::ui::{split_header_body_footer, theme};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState};
 use ratatui::Frame;
@@ -22,11 +22,11 @@ fn score_cell(score: Option<u8>, lang: &str) -> Cell<'static> {
     match score {
         Some(sc) => {
             let color = if sc >= 70 {
-                Color::Green
+                theme::STATUS_UP
             } else if sc >= 50 {
-                Color::Yellow
+                theme::STATUS_WARN
             } else {
-                Color::Red
+                theme::STATUS_DOWN
             };
             Cell::from(format!("{sc}")).style(
                 Style::default()
@@ -51,26 +51,18 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     let title = if s.loading {
         format!(
             " {} · {sort_lbl} · {}",
-            tr(lang, "screener_title"),
+            theme::breadcrumb(app),
             tr(lang, "loading")
         )
     } else {
         format!(
             " {}  ·  {} / {}  ·  {sort_lbl}",
-            tr(lang, "screener_title"),
+            theme::breadcrumb(app),
             s.snapshots.len(),
             s.total_universe
         )
     };
-    frame.render_widget(
-        Paragraph::new(title).style(
-            Style::default()
-                .bg(Color::Rgb(20, 45, 80))
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        ),
-        header_area,
-    );
+    frame.render_widget(Paragraph::new(title).style(theme::header_style()), header_area);
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -83,10 +75,10 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         let mark = if on { "☑" } else { "☐" };
         let style = if on {
             Style::default()
-                .fg(Color::Green)
+                .fg(theme::STATUS_UP)
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(Color::Gray)
+            Style::default().fg(theme::TEXT_LABEL)
         };
         Span::styled(format!(" [{}] {mark} {}  ", i + 1, tr(lang, key)), style)
     };
@@ -110,11 +102,11 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     let ratio_cell = |r: Option<f64>| match r {
         Some(v) => {
             let color = if v < 1.0 {
-                Color::Green
+                theme::STATUS_UP
             } else if v > 1.0 {
-                Color::Red
+                theme::STATUS_DOWN
             } else {
-                Color::White
+                theme::TEXT_PRIMARY
             };
             Cell::from(format!("{v:.2}×")).style(Style::default().fg(color))
         }
@@ -122,7 +114,14 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
     };
 
     let rows: Vec<Row> = if filtered.is_empty() {
-        vec![Row::new(vec![Cell::from(tr(lang, "screener_none"))])]
+        let msg = if s.loading && s.snapshots.is_empty() {
+            tr(lang, "screener_empty_loading").to_string()
+        } else if s.filters.iter().any(|&on| on) {
+            format!("{} — {}", tr(lang, "screener_none"), tr(lang, "screener_clear"))
+        } else {
+            tr(lang, "no_data").to_string()
+        };
+        vec![Row::new(vec![Cell::from(msg).style(Style::default().fg(theme::TEXT_MUTED))])]
     } else {
         filtered
             .iter()
@@ -135,31 +134,25 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
                 };
                 let flags_cell = match bk {
                     Some(b) if b.red_flags.is_empty() => {
-                        Cell::from("✓").style(Style::default().fg(Color::Green))
+                        Cell::from("✓").style(Style::default().fg(theme::STATUS_UP))
                     }
                     Some(b) => Cell::from(format!("!{}", b.red_flags.len())).style(
                         Style::default()
-                            .fg(Color::Red)
+                            .fg(theme::STATUS_DOWN)
                             .add_modifier(Modifier::BOLD),
                     ),
                     None => Cell::from(tr(lang, "na")),
                 };
                 let ma = match snap.above_ma50 {
-                    Some(true) => Cell::from("✓").style(Style::default().fg(Color::Green)),
-                    Some(false) => Cell::from("✗").style(Style::default().fg(Color::Red)),
+                    Some(true) => Cell::from("✓").style(Style::default().fg(theme::STATUS_UP)),
+                    Some(false) => Cell::from("✗").style(Style::default().fg(theme::STATUS_DOWN)),
                     None => Cell::from(tr(lang, "na")),
                 };
-                let streak_color = if snap.foreign_streak > 0 {
-                    Color::Green
-                } else if snap.foreign_streak < 0 {
-                    Color::Red
-                } else {
-                    Color::White
-                };
+                let streak_color = theme::change_color(snap.foreign_streak as f64);
                 Row::new(vec![
                     Cell::from(snap.symbol.as_str())
                         .style(Style::default().add_modifier(Modifier::BOLD)),
-                    Cell::from(type_lbl).style(Style::default().fg(Color::DarkGray)),
+                    Cell::from(type_lbl).style(Style::default().fg(theme::TEXT_MUTED)),
                     score_cell(bk.and_then(|b| b.score), lang),
                     score_cell(bk.and_then(|b| b.pillar_score(Pillar::Moat)), lang),
                     score_cell(bk.and_then(|b| b.pillar_score(Pillar::Valuation)), lang),
@@ -195,24 +188,20 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         ],
     )
     .header(Row::new(vec![
-        Cell::from(tr(lang, "col_symbol")).style(Style::default().fg(Color::Cyan)),
-        Cell::from(tr(lang, "col_type")).style(Style::default().fg(Color::Cyan)),
-        Cell::from("BK").style(Style::default().fg(Color::Cyan)),
-        Cell::from("Moat").style(Style::default().fg(Color::Cyan)),
-        Cell::from(tr(lang, "col_val_short")).style(Style::default().fg(Color::Cyan)),
-        Cell::from(tr(lang, "col_cap_short")).style(Style::default().fg(Color::Cyan)),
-        Cell::from(tr(lang, "col_flags")).style(Style::default().fg(Color::Cyan)),
-        Cell::from("P/E").style(Style::default().fg(Color::Cyan)),
-        Cell::from("P/B").style(Style::default().fg(Color::Cyan)),
-        Cell::from("MA50").style(Style::default().fg(Color::Cyan)),
-        Cell::from("KN").style(Style::default().fg(Color::Cyan)),
+        Cell::from(tr(lang, "col_symbol")).style(theme::col_header_style()),
+        Cell::from(tr(lang, "col_type")).style(theme::col_header_style()),
+        Cell::from("BK").style(theme::col_header_style()),
+        Cell::from("Moat").style(theme::col_header_style()),
+        Cell::from(tr(lang, "col_val_short")).style(theme::col_header_style()),
+        Cell::from(tr(lang, "col_cap_short")).style(theme::col_header_style()),
+        Cell::from(tr(lang, "col_flags")).style(theme::col_header_style()),
+        Cell::from("P/E").style(theme::col_header_style()),
+        Cell::from("P/B").style(theme::col_header_style()),
+        Cell::from("MA50").style(theme::col_header_style()),
+        Cell::from("KN").style(theme::col_header_style()),
     ]))
     .block(Block::default().borders(Borders::ALL))
-    .row_highlight_style(
-        Style::default()
-            .bg(Color::Rgb(40, 60, 90))
-            .add_modifier(Modifier::BOLD),
-    )
+    .row_highlight_style(theme::highlight_style())
     .highlight_symbol("▸ ");
 
     let mut state = TableState::default();
