@@ -166,6 +166,31 @@ class FireAntClient:
         data = await self._get(f"/symbols/{symbol.upper()}/dividends")
         return data if isinstance(data, list) else []
 
+    async def get_movers(self) -> list[str]:
+        """Top movers as symbol strings. NOTE: the documented params (exchange,
+        type, topType) all return [] — only the bare call works (verified live)."""
+        data = await self._get("/symbols/movers")
+        return data if isinstance(data, list) else []
+
+    async def get_icb_industries(self) -> list[dict]:
+        """All ICB industry index snapshots, normalized with change vs prev."""
+        data = await self._get("/icb/latest-index")
+        out = []
+        for item in data if isinstance(data, list) else []:
+            vals = item.get("indexValues") or {}
+            close, prev = vals.get("IndexClose"), vals.get("IndexPrev")
+            if not isinstance(close, (int, float)) or not isinstance(prev, (int, float)) or not prev:
+                continue
+            out.append(
+                {
+                    "code": vals.get("ICBCode") or item.get("industryCode"),
+                    "name": html_mod.unescape(vals.get("ICBName") or ""),
+                    "index": close,
+                    "change_pct": (close - prev) / prev * 100,
+                }
+            )
+        return out
+
     async def get_posts(self, symbol: str, limit: int = 20) -> list[dict]:
         """Recent posts/news for a symbol, newest first, normalized."""
         data = await self._get(f"/symbols/{symbol.upper()}/posts")
