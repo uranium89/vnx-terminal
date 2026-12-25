@@ -57,8 +57,8 @@ class PollingFeed:
         on_error: Callable[[str, Exception], None],
         on_phase: Callable[[str], None],
         interval: float = 10.0,
-        open_interval: float | None = None,
         closed_interval: float = 60.0,
+        stagger: float = 0.15,
     ) -> None:
         self.client = client
         self.symbols = [s.upper() for s in symbols]
@@ -67,6 +67,7 @@ class PollingFeed:
         self.on_phase = on_phase
         self.interval = interval
         self.closed_interval = closed_interval
+        self.stagger = stagger
         self._task: asyncio.Task | None = None
         self._last_phase: str | None = None
         self._snapshot_day: str | None = None
@@ -91,7 +92,8 @@ class PollingFeed:
                 self.on_error(sym, exc)
             else:
                 self.on_quote(quote)
-            await asyncio.sleep(0.15)  # stagger requests
+            if self.stagger:
+                await asyncio.sleep(self.stagger)  # stagger requests
 
     async def run(self) -> None:
         try:
