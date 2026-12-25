@@ -25,6 +25,7 @@ class WatchlistScreen(Screen):
 
     def compose(self) -> ComposeResult:
         with Vertical():
+            yield Static("", id="banner")
             yield DataTable(id="board", cursor_type="row", zebra_stripes=True)
             yield Static("", id="status")
 
@@ -56,7 +57,14 @@ class WatchlistScreen(Screen):
         """Pull app-level state into the table + status line (runs on a timer)."""
         state = self.state
         table = self.query_one("#board", DataTable)
+        banner = self.query_one("#banner", Static)
         status = self.query_one("#status", Static)
+
+        if state.net_error:
+            banner.update(Text(t("offline"), style="bold"))
+            banner.display = True
+        else:
+            banner.display = False
 
         for sym in state.config.watchlist:
             q: Quote | None = state.quotes.get(sym)
@@ -74,7 +82,9 @@ class WatchlistScreen(Screen):
                 fmt_vnd(q.volume),
             )
 
-        if state.phase == "open":
+        if state.net_error:
+            status_text = t("offline")
+        elif state.phase == "open":
             status_text = t("status_open", time=state.last_update or "…")
         elif state.phase == "lunch":
             status_text = t("status_lunch", date=state.last_session_date or "…")
