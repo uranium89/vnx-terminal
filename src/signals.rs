@@ -118,7 +118,6 @@ mod tests {
             volume: 100.0,
             foreign_buy_value: buy,
             foreign_sell_value: sell,
-            prop_net: None,
         }
     }
 

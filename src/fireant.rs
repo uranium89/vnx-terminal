@@ -66,7 +66,6 @@ pub struct HistoryRow {
     pub volume: f64,
     pub foreign_buy_value: f64,
     pub foreign_sell_value: f64,
-    pub prop_net: Option<f64>,
 }
 
 impl HistoryRow {
@@ -285,7 +284,6 @@ fn convert_quote_row(row: &Value) -> Option<HistoryRow> {
         volume: num_field(row, "totalVolume").unwrap_or(0.0),
         foreign_buy_value: num_field(row, "buyForeignValue").unwrap_or(0.0),
         foreign_sell_value: num_field(row, "sellForeignValue").unwrap_or(0.0),
-        prop_net: num_field(row, "propTradingNetValue"),
     })
 }
 
@@ -1094,7 +1092,6 @@ mod tests {
             volume: 100.0,
             foreign_buy_value: 0.0,
             foreign_sell_value: 0.0,
-            prop_net: None,
         }
     }
 
