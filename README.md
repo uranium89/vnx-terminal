@@ -3,14 +3,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/uranium89/vnx-terminal/releases/latest">
-    <img src="https://img.shields.io/github/v/release/uranium89/vnx-terminal?style=flat-square&logo=github&label=release&color=e67e22" alt="Latest Release" />
+  <a href="https://github.com/uranium89/vnx-terminal/releases/tag/v0.1.0">
+    <img src="https://img.shields.io/badge/release-v0.1.0-e67e22?style=flat-square&amp;logo=github" alt="Release v0.1.0" />
   </a>
   <a href="https://github.com/uranium89/vnx-terminal">
-    <img src="https://img.shields.io/badge/repo-uranium89%2Fvnx--terminal-2f6f9f?style=flat-square&logo=github" alt="GitHub Repo" />
+    <img src="https://img.shields.io/badge/repo-uranium89%2Fvnx--terminal-2f6f9f?style=flat-square&amp;logo=github" alt="GitHub Repo" />
   </a>
   <a href="https://www.rust-lang.org">
-    <img src="https://img.shields.io/badge/rust-stable-000000?style=flat-square&logo=rust" alt="Rust" />
+    <img src="https://img.shields.io/badge/rust-stable-000000?style=flat-square&amp;logo=rust" alt="Rust" />
   </a>
   <a href="https://ratatui.rs">
     <img src="https://img.shields.io/badge/tui-ratatui-1b8a7a?style=flat-square" alt="Ratatui" />
@@ -19,16 +19,13 @@
 
 <p align="center">
   <a href="https://github.com/uranium89/vnx-terminal/actions/workflows/ci.yml">
-    <img src="https://img.shields.io/github/actions/workflow/status/uranium89/vnx-terminal/ci.yml?branch=main&style=flat-square&label=CI%20%26%20DevSecOps" alt="CI Status" />
+    <img src="https://github.com/uranium89/vnx-terminal/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI &amp; DevSecOps" />
   </a>
   <a href="https://github.com/uranium89/vnx-terminal/releases">
     <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Ubuntu%20%7C%20Windows-5c6bc0?style=flat-square" alt="Platform Support" />
   </a>
-  <a href="https://github.com/uranium89/vnx-terminal/issues">
-    <img src="https://img.shields.io/github/issues/uranium89/vnx-terminal?style=flat-square&color=8cb369" alt="Issues" />
-  </a>
-  <a href="https://github.com/uranium89/vnx-terminal/stargazers">
-    <img src="https://img.shields.io/github/stars/uranium89/vnx-terminal?style=flat-square&color=f5c542" alt="Stars" />
+  <a href="https://github.com/uranium89/vnx-terminal/blob/main/scripts/install.sh">
+    <img src="https://img.shields.io/badge/security-audit%20%7C%20deny%20%7C%20gitleaks-8cb369?style=flat-square" alt="Security" />
   </a>
 </p>
 
