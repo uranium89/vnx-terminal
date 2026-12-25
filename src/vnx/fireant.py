@@ -164,3 +164,24 @@ class FireAntClient:
     async def get_dividends(self, symbol: str) -> list[dict]:
         data = await self._get(f"/symbols/{symbol.upper()}/dividends")
         return data if isinstance(data, list) else []
+
+    async def get_posts(self, symbol: str, limit: int = 20) -> list[dict]:
+        """Recent posts/news for a symbol, newest first, normalized."""
+        data = await self._get(f"/symbols/{symbol.upper()}/posts")
+        if not isinstance(data, list):
+            return []
+        out = []
+        for item in data:
+            title = item.get("title") or item.get("linkTitle") or ""
+            content = item.get("content") or item.get("originalContent") or ""
+            out.append(
+                {
+                    "id": item.get("postID"),
+                    "author": (item.get("user") or {}).get("name") or "FireAnt",
+                    "title": title or content,
+                    "date": str(item.get("date") or "")[:16].replace("T", " "),
+                }
+            )
+            if len(out) >= limit:
+                break
+        return out

@@ -29,6 +29,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "loading": "Đang tải…",
         "err_part": "Không tải được: {what}",
         "na": "n/a",
+        "news_title": "Tin tức & bài viết",
+        "col_time": "Thời gian",
+        "col_author": "Nguồn",
+        "col_headline": "Tiêu đề",
         "disclaimer": "Chỉ mang tính tham khảo — không phải lời khuyên đầu tư.",
     },
     "en": {
@@ -57,6 +61,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "loading": "Loading…",
         "err_part": "Failed to load: {what}",
         "na": "n/a",
+        "news_title": "News & posts",
+        "col_time": "Time",
+        "col_author": "Source",
+        "col_headline": "Headline",
         "disclaimer": "For reference only — not investment advice.",
     },
 }
