@@ -27,7 +27,7 @@ async def test_detail_opens_and_renders(config):
         assert "P/E" in app.screen.info_text
         assert "8.35" in app.screen.info_text
         assert "industry 8.55" in app.screen.info_text
-        assert "86.9" in app.screen.info_text  # market cap in billions
+        assert "86,932.0" in app.screen.info_text  # market cap rendered in billions
         assert "2,000" in app.screen.info_text  # cash dividend
         # back to board
         await pilot.press("escape")
