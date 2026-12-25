@@ -2,16 +2,16 @@
 
 ## Project
 
-`vnx-terminal` — Python 3.12 / Textual TUI that helps Vietnamese investors analyze VN equities (HOSE/HNX/UPCOM) using the FireAnt API. Read-only decision support; never places orders. Tasks are tracked as GitHub Issues grouped into milestones M1→M3 — check them before starting work.
+`vnx-terminal` — Rust / `ratatui` TUI that helps Vietnamese investors analyze VN equities (HOSE/HNX/UPCOM) using the FireAnt API. Read-only decision support; never places orders. Tasks are tracked as GitHub Issues grouped into milestones M1→M3 — check them before starting work.
 
-Decisions already made (don't re-litigate): Textual + httpx + plotext + pandas; uv + single `vnx` package, entry command `vnx`; config in `~/.config/vnx/`; no database (YAML config only); bilingual vi (default) / en via string tables from day one; FireAnt as the only data source behind a thin `LiveFeed` interface so a socket can replace polling later.
+Stack: Rust (`ratatui` + `crossterm` + `tokio` + `reqwest` + `serde_yaml` + `chrono-tz`); single binary `vnx`; config in `~/.config/vnx/` (YAML only, no database); bilingual vi (default) / en via `src/i18n.rs`; FireAnt as the only data source (`src/fireant.rs`).
 
 ## Commands (verified)
 
-- `uv sync` — install dependencies
-- `uv run vnx` — launch the TUI (reads `~/.config/vnx/config.yaml`, auto-created on first run)
-- `uv run pytest` — full suite (currently 20 tests); runs offline, never hits the network
-- Workflow: every issue ships as its own branch → PR (`Closes #N`) → squash-merge → branch deleted. Never merge with a red suite — `uv run pytest | tail` swallows the exit code; check `echo $?` or run without a pipe.
+- `cargo test` — full Rust unit test suite (offline, never hits the network)
+- `cargo build --release` — build optimized binary at `target/release/vnx`
+- `cargo run --release` — launch the TUI (reads `~/.config/vnx/config.yaml`, auto-created on first run)
+- Workflow: every issue ships as its own branch → PR (`Closes #N`) → squash-merge → branch deleted. Never merge with a red suite.
 
 ## Verified FireAnt API facts (probed live, 2026-12-25)
 

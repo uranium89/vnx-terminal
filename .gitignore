@@ -1,17 +1,5 @@
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
-venv/
-dist/
-build/
-
-# Tooling
-.ruff_cache/
-.mypy_cache/
-.pytest_cache/
-.coverage
+# Rust
+target/
 
 # Editors / OS
 .idea/

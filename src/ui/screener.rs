@@ -1,0 +1,162 @@
+use crate::app::App;
+use crate::i18n::tr;
+use crate::signals::FILTER_KEYS;
+use crate::ui::split_header_body_footer;
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState};
+use ratatui::Frame;
+
+pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
+    let lang = app.lang();
+    let s = &app.screener;
+    let (header_area, body_area, footer_area) = split_header_body_footer(area, 2, 2);
+
+    let title = if s.loading {
+        format!(" {} · {}", tr(lang, "screener_title"), tr(lang, "loading"))
+    } else {
+        format!(
+            " {}  ·  {} / {}",
+            tr(lang, "screener_title"),
+            s.snapshots.len(),
+            s.total_universe
+        )
+    };
+    frame.render_widget(
+        Paragraph::new(title).style(
+            Style::default()
+                .bg(Color::Rgb(20, 45, 80))
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD),
+        ),
+        header_area,
+    );
+
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(3), Constraint::Min(6)])
+        .split(body_area);
+
+    // Filter bar (toggle with keys 1-4)
+    let mut filter_spans = Vec::new();
+    for (i, key) in FILTER_KEYS.iter().enumerate() {
+        let on = s.filters[i];
+        let mark = if on { "☑" } else { "☐" };
+        let style = if on {
+            Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(Color::Gray)
+        };
+        filter_spans.push(Span::styled(
+            format!(" [{}] {mark} {}  ", i + 1, tr(lang, key)),
+            style,
+        ));
+    }
+    frame.render_widget(
+        Paragraph::new(Line::from(filter_spans)).block(Block::default().borders(Borders::ALL)),
+        chunks[0],
+    );
+
+    let filtered = app.filtered_screener();
+    let ratio_cell = |r: Option<f64>| match r {
+        Some(v) => {
+            let color = if v < 1.0 {
+                Color::Green
+            } else if v > 1.0 {
+                Color::Red
+            } else {
+                Color::White
+            };
+            Cell::from(format!("{v:.2}×")).style(Style::default().fg(color))
+        }
+        None => Cell::from(tr(lang, "na")),
+    };
+
+    let rows: Vec<Row> = if filtered.is_empty() {
+        vec![Row::new(vec![Cell::from(tr(lang, "screener_none"))])]
+    } else {
+        filtered
+            .iter()
+            .map(|snap| {
+                let ma = match snap.above_ma50 {
+                    Some(true) => Cell::from("✓").style(Style::default().fg(Color::Green)),
+                    Some(false) => Cell::from("✗").style(Style::default().fg(Color::Red)),
+                    None => Cell::from(tr(lang, "na")),
+                };
+                let d52 = match snap.dist_52w_pct {
+                    Some(v) => {
+                        let color = if v > -5.0 { Color::Green } else { Color::White };
+                        Cell::from(format!("{v:+.1}%")).style(Style::default().fg(color))
+                    }
+                    None => Cell::from(tr(lang, "na")),
+                };
+                let streak_color = if snap.foreign_streak > 0 {
+                    Color::Green
+                } else if snap.foreign_streak < 0 {
+                    Color::Red
+                } else {
+                    Color::White
+                };
+                let prop = snap
+                    .prop_net
+                    .map(|v| format!("{:+.1}", v / 1e9))
+                    .unwrap_or_else(|| tr(lang, "na").to_string());
+                Row::new(vec![
+                    Cell::from(snap.symbol.as_str())
+                        .style(Style::default().add_modifier(Modifier::BOLD)),
+                    ratio_cell(snap.pe_ratio),
+                    ratio_cell(snap.pb_ratio),
+                    ma,
+                    d52,
+                    Cell::from(format!("{:+}", snap.foreign_streak))
+                        .style(Style::default().fg(streak_color)),
+                    Cell::from(prop),
+                ])
+            })
+            .collect()
+    };
+
+    let table = Table::new(
+        rows,
+        [
+            Constraint::Length(10),
+            Constraint::Length(10),
+            Constraint::Length(10),
+            Constraint::Length(8),
+            Constraint::Length(10),
+            Constraint::Length(8),
+            Constraint::Min(14),
+        ],
+    )
+    .header(Row::new(vec![
+        Cell::from(tr(lang, "col_symbol")).style(Style::default().fg(Color::Cyan)),
+        Cell::from("P/E").style(Style::default().fg(Color::Cyan)),
+        Cell::from("P/B").style(Style::default().fg(Color::Cyan)),
+        Cell::from("MA50").style(Style::default().fg(Color::Cyan)),
+        Cell::from("52w").style(Style::default().fg(Color::Cyan)),
+        Cell::from("KN").style(Style::default().fg(Color::Cyan)),
+        Cell::from(tr(lang, "col_prop")).style(Style::default().fg(Color::Cyan)),
+    ]))
+    .block(Block::default().borders(Borders::ALL))
+    .row_highlight_style(
+        Style::default()
+            .bg(Color::Rgb(40, 60, 90))
+            .add_modifier(Modifier::BOLD),
+    )
+    .highlight_symbol("▸ ");
+
+    let mut state = TableState::default();
+    if !filtered.is_empty() {
+        state.select(Some(s.selected.min(filtered.len() - 1)));
+    }
+    frame.render_stateful_widget(table, chunks[1], &mut state);
+
+    frame.render_widget(
+        Paragraph::new(format!(" {}  ·  {}", tr(lang, "screener_hint"), tr(lang, "disclaimer")))
+            .block(Block::default().borders(Borders::TOP)),
+        footer_area,
+    );
+}

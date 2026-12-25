@@ -1,37 +1,109 @@
 # vnx-terminal
 
-Terminal (TUI) hỗ trợ nhà đầu tư Việt Nam ra quyết định đầu tư cổ phiếu — **A terminal UI that helps Vietnamese investors make stock investment decisions.**
+Terminal (TUI) hỗ trợ nhà đầu tư Việt Nam phân tích cổ phiếu (HOSE/HNX/UPCOM) — **built with Rust + `ratatui`**.
 
-Data: [FireAnt API](https://restv2.fireant.vn/swagger/docs/v1) (anonymous token). Read-only: no order placement.
+Dữ liệu: [FireAnt API](https://restv2.fireant.vn/swagger/docs/v1) (anonymous JWT). Chỉ đọc dữ liệu, không đặt lệnh.
 
-> ⚠️ This tool presents data and light analytics only. Nothing here is investment advice.
+> ⚠️ Chỉ mang tính tham khảo — không phải lời khuyên đầu tư.
 
-## Roadmap
+## Cài đặt & chạy
 
-| Milestone | Scope | Status |
-|---|---|---|
-| **M1 — Watchlist & symbol detail** | Live price board, watchlist from config, symbol detail (profile, P/E, P/B, EPS, mktcap, dividend, 1Y daily chart), vi/en | ✅ code complete — live-session check pending next trading day |
-| **M2 — Market, portfolio, alerts** | Movers + index overview, per-symbol news, manual portfolio P&L, in-app alerts | ✅ |
-| **M3 — Screener & signals** | Valuation vs industry, MA20/50 + 52w position, foreign flow + proprietary trading, disclaimer | ✅ |
-| Backlog | `quote.fireant.vn` socket stream via `LiveFeed` interface (protocol to be recovered) | 🔍 investigating |
-
-Detailed tasks live in [Issues](../../issues) grouped by [milestones](../../milestones).
-
-## Quick start (after M1 lands)
+Yêu cầu: Rust toolchain (`rustc` + `cargo`).
 
 ```bash
-uv sync
-uv run vnx
+cargo build --release
+./target/release/vnx
 ```
 
-Config lives in `~/.config/vnx/` (`config.yaml` = watchlist, language, alerts; `portfolio.yaml` = manual holdings).
+Hoặc chạy trực tiếp:
 
-Keys: `Enter` symbol detail · `M` market overview · `S` screener · `P` portfolio · `L` vi/en · `Q` quit
+```bash
+cargo run --release
+```
 
-## Data source notes
+Chạy unit test:
 
-- REST base: `restv2.fireant.vn` (same v1 spec as `api.fireant.vn`)
-- Auth: `POST /authentication/anonymous-login` → JWT (~7 days, no refresh token) — re-login on 401
-- Prices come back in **thousands of VND**; converted to ₫ in the client
-- The REST v1 spec has **no intraday quote endpoint** — live prices during market hours require the socket stream (host found: `quote.fireant.vn`, protocol still unknown)
-- `historical-quotes` caps at **20 rows per call** (newest-first) — the client paginates in 28-day windows; `all-financial-data` / `dynamic-financial-data` return `null` anonymously, so industry comparison uses `financial-indicators.industryValue`
+```bash
+cargo test
+```
+
+## Cấu hình
+
+Tự động tạo lần đầu tại `~/.config/vnx/` (hoặc `$XDG_CONFIG_HOME/vnx/`):
+- `config.yaml`: `language` (`vi`/`en`), `watchlist`, `poll_interval`, `alerts`
+- `portfolio.yaml`: danh mục nắm giữ thủ công (`holdings: [{symbol, qty, avg_cost}]`) — giữ nguyên các trường YAML phụ khi chỉnh sửa từ terminal
+
+## Kiến trúc
+
+```text
+src/
+├── main.rs          # Entry point, tokio runtime, background polling task, crossterm event loop
+├── app.rs           # Centralized App state, Screen stack, Modal dialogs, key handlers, async dispatch
+├── config.rs        # Load/save YAML (config.yaml & portfolio.yaml)
+├── fireant.rs       # FireAnt REST client (reqwest, anonymous login, auto re-login on 401, unit conversion)
+├── feed.rs          # VN market hours (open / lunch / closed, Asia/Ho_Chi_Minh)
+├── alerts.rs        # In-app price alert engine (fires once per session)
+├── signals.rs       # Pure signal functions (SMA, MA20/50, 52w high distance, foreign streak, prop net)
+├── i18n.rs          # Bilingual vi (default) / en string table & number formatting
+└── ui/
+    ├── mod.rs       # Top-level renderer, centered modals, toast notifications
+    ├── charts.rs    # Custom stock chart widgets:
+    │                #   - CandlestickChart (half-block 2× vertical resolution, VN colors, MA20/MA50 overlay)
+    │                #   - VolumeBarChart (8-level sub-pixel bars aligned 1:1 with candles)
+    │                #   - Braille mini price preview chart
+    ├── watchlist.rs # Price board, sorting, CRUD watchlist, mini price preview
+    ├── detail.rs    # Fundamentals, dividend history, signals, 1Y OHLC + volume, news
+    ├── financials.rs# 4-period financial statements (income, balance sheet, cash flow in VND bn)
+    ├── portfolio.rs # Manual holdings with live P&L, CRUD positions, mini price preview
+    ├── market.rs    # Indices (VNINDEX/VN30/HNXINDEX), top 10 movers, top 5 industries
+    └── screener.rs  # Signal screener over watchlist + top movers with toggleable filters
+```
+
+## Tính năng & phím tắt
+
+### Chung
+- `L`: Chuyển đổi Tiếng Việt / English (tự lưu vào `config.yaml`)
+- `Esc`: Đóng modal / quay lại màn hình trước
+- `Q` / `Ctrl+C`: Thoát (trên màn hình BCTC, `Q` chọn kỳ quý)
+
+### Watchlist (Bảng giá)
+- `↑`/`↓` hoặc `j`/`k`: Di chuyển dòng (biểu đồ Braille phía dưới tự cập nhật)
+- `G`: Đổi thứ tự sắp xếp (Thứ tự gốc → % giảm dần → % tăng dần)
+- `A`: Thêm mã mới (tự lưu `config.yaml`, cập nhật polling và tải giá ngay)
+- `E`: Sửa mã đang chọn
+- `D` → `Y`: Xoá mã đang chọn (giữ tối thiểu 1 mã)
+- `Enter`: Mở chi tiết cổ phiếu
+- `M`: Tổng quan thị trường · `S`: Bộ lọc cổ phiếu · `P`: Danh mục đầu tư
+
+### Chi tiết cổ phiếu
+- Chỉ số cơ bản: P/E, P/B, ROE (kèm trung bình ngành), EPS, vốn hóa, vùng 52 tuần, tỷ suất cổ tức, KL TB 10 phiên
+- **Lịch sử cổ tức** nhiều năm (tiền mặt ₫/cp & cổ phiếu %, mới nhất lên đầu)
+- Tín hiệu định giá, xu hướng (MA50, khoảng cách đỉnh 52w), dòng tiền khối ngoại
+- **Biểu đồ nến 1 năm** (`CandlestickChart` + MA20 xanh lơ / MA50 vàng) & **biểu đồ khối lượng**
+- Tin tức & bài viết gần đây
+- `j`/`k` hoặc `↑`/`↓`: Cuộn cột thông tin · `F`: Báo cáo tài chính · `R`: Tải lại
+
+### Báo cáo tài chính (BCTC)
+- 4 kỳ gần nhất (tỷ ₫): Kết quả kinh doanh, Cân đối kế toán, Lưu chuyển tiền tệ
+- `Q`: Theo quý · `Y`: Theo năm · `Esc`: Quay lại
+
+### Danh mục đầu tư
+- `A`: Thêm vị thế (`Tab` chuyển ô, `Enter` lưu) · `E`: Sửa số lượng & giá vốn · `D` → `Y`: Xoá
+- `R`: Cập nhật giá · `Enter`: Mở chi tiết mã
+
+### Tổng quan thị trường
+- Chỉ số `VNINDEX`, `VN30`, `HNXINDEX` · Top 10 cổ phiếu biến động · Top 5 ngành biến động
+- `R`: Làm mới · `Enter`: Mở chi tiết mã biến động
+
+### Bộ lọc cổ phiếu (Screener)
+- Quét watchlist + top movers (tối đa 20 mã)
+- `1`: P/E < ngành · `2`: P/B < ngành · `3`: Trên MA50 · `4`: KN mua ròng ≥ 3 phiên
+- `R`: Quét lại · `Enter`: Mở chi tiết mã
+
+## Ghi chú API FireAnt
+
+- Base URL: `https://restv2.fireant.vn` (bắt buộc gửi browser `User-Agent`).
+- Auth: `POST /authentication/anonymous-login` → JWT (~7 ngày), tự động đăng nhập lại khi nhận `401`.
+- Giá từ `historical-quotes` tính theo nghìn VND (`unit = 1000`); `low52Week` / `high52Week` cũng theo nghìn VND — được quy đổi một lần tại `src/fireant.rs`.
+- `historical-quotes` giới hạn 20 dòng/request — client tự phân trang theo cửa sổ 27 ngày.
+- REST v1 không có endpoint giá intraday; `PollingFeed` đọc dòng ngày mới nhất (cập nhật trong phiên) và giữ snapshot ngày cuối khi ngoài giờ giao dịch.
