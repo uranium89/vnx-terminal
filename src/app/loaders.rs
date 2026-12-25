@@ -32,7 +32,7 @@ impl App {
         self.detail = DetailState {
             symbol: sym.clone(),
             loading: true,
-            pending_parts: 7,
+            pending_parts: 9,
             ..Default::default()
         };
         self.stack.push(Screen::Detail(sym.clone()));
@@ -43,7 +43,7 @@ impl App {
         self.detail_req_id = self.detail_req_id.wrapping_add(1);
         let req_id = self.detail_req_id;
         self.detail.loading = true;
-        self.detail.pending_parts = 7;
+        self.detail.pending_parts = 9;
         self.detail.errors.clear();
 
         let client = self.client.clone();
@@ -112,6 +112,34 @@ impl App {
                     req_id,
                     symbol: s,
                     part: DetailPart::FinancialsY(res),
+                });
+            });
+        }
+        {
+            let (c, tx, s) = (client.clone(), tx.clone(), symbol.clone());
+            tokio::spawn(async move {
+                let res = c
+                    .get_profile(&s)
+                    .await
+                    .map_err(|e| format!("profile: {e}"));
+                let _ = tx.send(AppEvent::DetailPart {
+                    req_id,
+                    symbol: s,
+                    part: DetailPart::Profile(res),
+                });
+            });
+        }
+        {
+            let (c, tx, s) = (client.clone(), tx.clone(), symbol.clone());
+            tokio::spawn(async move {
+                let res = c
+                    .get_holders(&s)
+                    .await
+                    .map_err(|e| format!("holders: {e}"));
+                let _ = tx.send(AppEvent::DetailPart {
+                    req_id,
+                    symbol: s,
+                    part: DetailPart::Holders(res),
                 });
             });
         }

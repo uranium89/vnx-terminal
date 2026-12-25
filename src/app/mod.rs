@@ -7,8 +7,8 @@ use crate::berkshire::BerkshireScore;
 use crate::config::{load_portfolio, Config, Holding};
 use crate::feed::market_phase;
 use crate::fireant::{
-    Dividend, FinancialPeriod, FireAntClient, Fundamental, HistoryRow, Indicator, IndustrySnapshot,
-    Post, Quote, SymbolInfo,
+    CompanyProfile, Dividend, FinancialPeriod, FireAntClient, Fundamental, HistoryRow, Indicator,
+    IndustrySnapshot, MajorHolder, Post, Quote, SymbolInfo,
 };
 use crate::signals::SignalSnapshot;
 #[cfg(test)]
@@ -22,6 +22,7 @@ use tokio::sync::mpsc;
 pub enum Screen {
     Watchlist,
     Detail(String),
+    Profile(String),
     Financials(String),
     Portfolio,
     Market,
@@ -69,12 +70,15 @@ pub struct DetailState {
     pub indicators: HashMap<String, Indicator>,
     pub dividends: Vec<Dividend>,
     pub financials_y: Vec<FinancialPeriod>,
+    pub profile: Option<CompanyProfile>,
+    pub holders: Vec<MajorHolder>,
     pub rows: Vec<HistoryRow>,
     pub posts: Vec<Post>,
     pub signal: Option<SignalSnapshot>,
     pub berkshire: Option<BerkshireScore>,
     pub errors: Vec<String>,
     pub scroll: u16,
+    pub profile_scroll: u16,
 }
 
 #[derive(Debug, Default)]
@@ -116,6 +120,8 @@ pub enum DetailPart {
     Indicators(Result<HashMap<String, Indicator>, String>),
     Dividends(Result<Vec<Dividend>, String>),
     FinancialsY(Result<Vec<FinancialPeriod>, String>),
+    Profile(Result<CompanyProfile, String>),
+    Holders(Result<Vec<MajorHolder>, String>),
     Posts(Result<Vec<Post>, String>),
     History(Result<Vec<HistoryRow>, String>),
 }

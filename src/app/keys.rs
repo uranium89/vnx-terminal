@@ -33,6 +33,10 @@ impl App {
                 }
                 KeyCode::Char('q') | KeyCode::Char('Q') => self.should_quit = true,
                 KeyCode::Char('f') | KeyCode::Char('F') => self.open_financials(sym),
+                KeyCode::Char('i') | KeyCode::Char('I') => {
+                    self.detail.profile_scroll = 0;
+                    self.stack.push(Screen::Profile(sym));
+                }
                 KeyCode::Char('r') | KeyCode::Char('R') => {
                     self.detail.loading = true;
                     self.spawn_detail_load(sym);
@@ -42,6 +46,19 @@ impl App {
                 }
                 KeyCode::Up | KeyCode::Char('k') => {
                     self.detail.scroll = self.detail.scroll.saturating_sub(1);
+                }
+                _ => {}
+            },
+            Screen::Profile(_) => match key.code {
+                KeyCode::Esc => {
+                    self.stack.pop();
+                }
+                KeyCode::Char('q') | KeyCode::Char('Q') => self.should_quit = true,
+                KeyCode::Down | KeyCode::Char('j') => {
+                    self.detail.profile_scroll = self.detail.profile_scroll.saturating_add(1);
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    self.detail.profile_scroll = self.detail.profile_scroll.saturating_sub(1);
                 }
                 _ => {}
             },
