@@ -8,6 +8,7 @@ from textual.containers import Vertical
 from textual.screen import Screen
 from textual.widgets import DataTable, Static
 
+from ..config import load_portfolio
 from ..fireant import Quote
 from ..i18n import t
 
@@ -17,7 +18,11 @@ def fmt_vnd(v: float) -> str:
 
 
 class WatchlistScreen(Screen):
-    BINDINGS = [("enter", "open_detail", "Detail"), ("m", "open_market", "Market")]
+    BINDINGS = [
+        ("enter", "open_detail", "Detail"),
+        ("m", "open_market", "Market"),
+        ("p", "open_portfolio", "Portfolio"),
+    ]
 
     def __init__(self, app_state) -> None:  # VnxApp
         super().__init__()
@@ -107,6 +112,11 @@ class WatchlistScreen(Screen):
         from .market import MarketScreen
 
         self.app.push_screen(MarketScreen(self.state))
+
+    def action_open_portfolio(self) -> None:
+        from .portfolio import PortfolioScreen
+
+        self.app.push_screen(PortfolioScreen(self.state, load_portfolio()))
 
     def action_open_detail(self) -> None:
         table = self.query_one("#board", DataTable)

@@ -18,6 +18,39 @@ def config_dir() -> Path:
 
 
 @dataclass
+class Holding:
+    symbol: str
+    qty: float
+    avg_cost: float  # VND
+
+
+def load_portfolio(path: Path | None = None) -> list[Holding]:
+    """Load manual holdings from portfolio.yaml; auto-create an empty template."""
+    path = path or (config_dir() / "portfolio.yaml")
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            "# Manual holdings — edit this file, the TUI view is read-only.\n"
+            "holdings:\n"
+            "  - symbol: FPT\n"
+            "    qty: 100\n"
+            "    avg_cost: 42000  # VND per share\n"
+        )
+    raw = yaml.safe_load(path.read_text()) or {}
+    out: list[Holding] = []
+    for item in raw.get("holdings") or []:
+        try:
+            symbol = str(item["symbol"]).strip().upper()
+            qty = float(item["qty"])
+            avg = float(item["avg_cost"])
+        except (KeyError, TypeError, ValueError):
+            continue  # skip malformed rows instead of dying
+        if symbol and qty > 0 and avg > 0:
+            out.append(Holding(symbol, qty, avg))
+    return out
+
+
+@dataclass
 class Config:
     language: str = "vi"  # "vi" | "en"
     watchlist: list[str] = field(default_factory=lambda: list(DEFAULT_WATCHLIST))
