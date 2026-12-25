@@ -1,0 +1,84 @@
+"""Bilingual string tables (vi default, en toggle)."""
+
+from __future__ import annotations
+
+STRINGS: dict[str, dict[str, str]] = {
+    "vi": {
+        "app_title": "vnx-terminal — Bảng giá VN",
+        "col_symbol": "Mã",
+        "col_last": "Giá cuối",
+        "col_change": "+/-",
+        "col_pct": "±%",
+        "col_volume": "KL",
+        "status_open": "Phiên đang mở · cập nhật {time}",
+        "status_lunch": "Nghỉ trưa · dữ liệu phiên {date}",
+        "status_closed": "Thị trường đóng cửa · dữ liệu phiên {date}",
+        "offline": "Mất kết nối FireAnt · đang thử lại…",
+        "hints": "Enter: chi tiết · L: ngôn ngữ · Q: thoát",
+        "detail_pe": "P/E (ngành)",
+        "detail_pb": "P/B (ngành)",
+        "detail_eps": "EPS",
+        "detail_cap": "Vốn hóa",
+        "detail_div": "Cổ tức tiền {year}",
+        "detail_yield": "Tỷ suất cổ tức",
+        "detail_52w": "Vùng 52 tuần",
+        "detail_vol_avg": "KL bình quân 10 ngày",
+        "detail_roe": "ROE (ngành)",
+        "chart_title": "Giá đóng cửa 1 năm (₫)",
+        "chart_volume": "Khối lượng",
+        "loading": "Đang tải…",
+        "err_part": "Không tải được: {what}",
+        "na": "n/a",
+        "disclaimer": "Chỉ mang tính tham khảo — không phải lời khuyên đầu tư.",
+    },
+    "en": {
+        "app_title": "vnx-terminal — VN price board",
+        "col_symbol": "Symbol",
+        "col_last": "Last",
+        "col_change": "±",
+        "col_pct": "±%",
+        "col_volume": "Volume",
+        "status_open": "Market open · updated {time}",
+        "status_lunch": "Lunch break · data from session {date}",
+        "status_closed": "Market closed · data from session {date}",
+        "offline": "FireAnt unreachable · retrying…",
+        "hints": "Enter: detail · L: language · Q: quit",
+        "detail_pe": "P/E (industry)",
+        "detail_pb": "P/B (industry)",
+        "detail_eps": "EPS",
+        "detail_cap": "Market cap",
+        "detail_div": "Cash dividend {year}",
+        "detail_yield": "Dividend yield",
+        "detail_52w": "52-week range",
+        "detail_vol_avg": "Avg volume 10d",
+        "detail_roe": "ROE (industry)",
+        "chart_title": "1-year close (₫)",
+        "chart_volume": "Volume",
+        "loading": "Loading…",
+        "err_part": "Failed to load: {what}",
+        "na": "n/a",
+        "disclaimer": "For reference only — not investment advice.",
+    },
+}
+
+_lang = "vi"
+
+
+def set_lang(lang: str) -> None:
+    global _lang
+    _lang = lang if lang in STRINGS else "vi"
+
+
+def current_lang() -> str:
+    return _lang
+
+
+def t(key: str, **kwargs) -> str:
+    """Translate a key in the current language, falling back to vi, then the key itself."""
+    text = STRINGS.get(_lang, {}).get(key) or STRINGS["vi"].get(key) or key
+    if kwargs:
+        try:
+            text = text.format(**kwargs)
+        except (KeyError, IndexError):
+            pass
+    return text
