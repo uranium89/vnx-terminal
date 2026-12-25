@@ -59,7 +59,6 @@ pub struct BerkshireScore {
     pub score: Option<u8>, // 0..=100 normalized over available criteria
     pub passed: usize,
     pub total_available: usize,
-    pub total_criteria: usize,
     pub criteria: Vec<Criterion>,
     pub red_flags: Vec<(&'static str, String)>,
 }
@@ -719,7 +718,6 @@ pub fn evaluate_berkshire(
         score,
         passed,
         total_available,
-        total_criteria: criteria.len(),
         criteria,
         red_flags,
     }
@@ -887,7 +885,7 @@ mod tests {
             ],
         )];
         let bk = evaluate_berkshire(&HashMap::new(), &Fundamental::default(), &financials, &[]);
-        assert!(bk.total_available < bk.total_criteria);
+        assert!(bk.total_available < bk.criteria.len());
         assert!(bk.red_flags.iter().any(|(k, _)| *k == "bk_rf_high_debt"));
         assert!(bk.score.is_some());
     }

@@ -2,6 +2,7 @@ pub mod charts;
 pub mod detail;
 pub mod financials;
 pub mod market;
+pub mod news;
 pub mod portfolio;
 pub mod profile;
 pub mod screener;
@@ -24,6 +25,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Screen::Financials(_) => financials::draw(frame, app, area),
         Screen::Portfolio => portfolio::draw(frame, app, area),
         Screen::Market => market::draw(frame, app, area),
+        Screen::News => news::draw(frame, app, area),
         Screen::Screener => screener::draw(frame, app, area),
     }
 
