@@ -193,6 +193,71 @@ pub fn evaluate_berkshire(
         }),
     }
 
+    let push_metric_hi = |criteria: &mut Vec<Criterion>,
+                          pillar: Pillar,
+                          key: &'static str,
+                          val: Option<f64>,
+                          pass: f64,
+                          warn: f64,
+                          thr: &'static str| {
+        criteria.push(match val {
+            Some(v) => Criterion {
+                pillar,
+                key,
+                grade: if v >= pass {
+                    Grade::Pass
+                } else if v >= warn {
+                    Grade::Warn
+                } else {
+                    Grade::Fail
+                },
+                value_text: format!("{:.2}%", v * 100.0),
+                threshold_text: thr,
+            },
+            None => Criterion {
+                pillar,
+                key,
+                grade: Grade::NA,
+                value_text: "N/A".to_string(),
+                threshold_text: thr,
+            },
+        });
+    };
+
+    let push_metric_lo = |criteria: &mut Vec<Criterion>,
+                          pillar: Pillar,
+                          key: &'static str,
+                          val: Option<f64>,
+                          pass: f64,
+                          warn: f64,
+                          thr: &'static str| {
+        criteria.push(match val {
+            Some(v) => Criterion {
+                pillar,
+                key,
+                grade: if v <= pass {
+                    Grade::Pass
+                } else if v <= warn {
+                    Grade::Warn
+                } else {
+                    Grade::Fail
+                },
+                value_text: format!("{:.2}%", v * 100.0),
+                threshold_text: thr,
+            },
+            None => Criterion {
+                pillar,
+                key,
+                grade: Grade::NA,
+                value_text: "N/A".to_string(),
+                threshold_text: thr,
+            },
+        });
+    };
+
+    let latest = annual_asc.last().copied();
+    let latest_val = |k: &str| latest.and_then(|p| p.values.get(k).copied());
+
     match company_type {
         CompanyType::NonFinancial => {
             let gm = avg(&ratios(financials, "GrossProfit", "NetSale"));
@@ -244,29 +309,34 @@ pub fn evaluate_berkshire(
             });
         }
         CompanyType::Bank => {
-            let nii_m = avg(&ratios(financials, "ProfitAfterTax", "NetInterestIncome"));
-            criteria.push(match nii_m {
-                Some(v) => Criterion {
-                    pillar: Pillar::Moat,
-                    key: "bk_nii_margin",
-                    grade: if v >= 0.35 {
-                        Grade::Pass
-                    } else if v >= 0.20 {
-                        Grade::Warn
-                    } else {
-                        Grade::Fail
-                    },
-                    value_text: format!("{:.1}%", v * 100.0),
-                    threshold_text: "≥ 35%",
-                },
-                None => Criterion {
-                    pillar: Pillar::Moat,
-                    key: "bk_nii_margin",
-                    grade: Grade::NA,
-                    value_text: "N/A".to_string(),
-                    threshold_text: "≥ 35%",
-                },
-            });
+            // NIM (biên lãi ròng), CIR (chi phí / thu nhập), COF (chi phí vốn)
+            push_metric_hi(
+                &mut criteria,
+                Pillar::Moat,
+                "bk_nim",
+                latest_val("NIM"),
+                0.035,
+                0.025,
+                "≥ 3.5%",
+            );
+            push_metric_lo(
+                &mut criteria,
+                Pillar::Moat,
+                "bk_cir",
+                latest_val("CIR"),
+                0.35,
+                0.45,
+                "≤ 35%",
+            );
+            push_metric_lo(
+                &mut criteria,
+                Pillar::Moat,
+                "bk_cof",
+                latest_val("COF"),
+                0.035,
+                0.05,
+                "≤ 3.5%",
+            );
         }
     }
 
@@ -298,8 +368,7 @@ pub fn evaluate_berkshire(
         },
     });
 
-    // --- Pillar 2: Financial Health ---
-    let latest = annual_asc.last().copied();
+    // --- Pillar 2: Financial Health / Asset Quality ---
     match company_type {
         CompanyType::NonFinancial => {
             let de = latest.and_then(|p| {
@@ -340,42 +409,73 @@ pub fn evaluate_berkshire(
             });
         }
         CompanyType::Bank => {
-            let ea = latest.and_then(|p| {
-                let e = *p.values.get("TotalStockHolderEquity")?;
-                let a = *p.values.get("TotalAsset")?;
-                if a > 0.0 {
-                    Some(e / a)
-                } else {
-                    None
-                }
+            let ea = latest_val("EquityToAsset").or_else(|| {
+                let e = latest_val("TotalStockHolderEquity")?;
+                let a = latest_val("TotalAsset")?;
+                if a > 0.0 { Some(e / a) } else { None }
             });
-            criteria.push(match ea {
-                Some(v) => {
-                    if v < 0.05 {
-                        red_flags.push(("bk_rf_thin_equity", format!("{:.1}%", v * 100.0)));
-                    }
-                    Criterion {
-                        pillar: Pillar::Health,
-                        key: "bk_eq_assets",
-                        grade: if v >= 0.10 {
-                            Grade::Pass
-                        } else if v >= 0.07 {
-                            Grade::Warn
-                        } else {
-                            Grade::Fail
-                        },
-                        value_text: format!("{:.1}%", v * 100.0),
-                        threshold_text: "≥ 10%",
-                    }
+            if let Some(v) = ea {
+                if v < 0.05 {
+                    red_flags.push(("bk_rf_thin_equity", format!("{:.1}%", v * 100.0)));
                 }
-                None => Criterion {
-                    pillar: Pillar::Health,
-                    key: "bk_eq_assets",
-                    grade: Grade::NA,
-                    value_text: "N/A".to_string(),
-                    threshold_text: "≥ 10%",
-                },
-            });
+            }
+            push_metric_hi(
+                &mut criteria,
+                Pillar::Health,
+                "bk_eq_assets",
+                ea,
+                0.10,
+                0.07,
+                "≥ 10%",
+            );
+
+            let car = latest_val("CAR");
+            if let Some(v) = car {
+                if v < 0.08 {
+                    red_flags.push(("bk_rf_low_car", format!("{:.2}%", v * 100.0)));
+                }
+            }
+            push_metric_hi(
+                &mut criteria,
+                Pillar::Health,
+                "bk_car",
+                car,
+                0.11,
+                0.085,
+                "≥ 11%",
+            );
+
+            let npl = latest_val("NPLToLoan");
+            if let Some(v) = npl {
+                if v > 0.03 {
+                    red_flags.push(("bk_rf_high_npl", format!("{:.2}%", v * 100.0)));
+                }
+            }
+            push_metric_lo(
+                &mut criteria,
+                Pillar::Health,
+                "bk_npl",
+                npl,
+                0.015,
+                0.025,
+                "≤ 1.5%",
+            );
+
+            let llr = latest_val("LoanlossReservesToNPL");
+            if let Some(v) = llr {
+                if v < 0.50 {
+                    red_flags.push(("bk_rf_low_llr", format!("{:.0}%", v * 100.0)));
+                }
+            }
+            push_metric_hi(
+                &mut criteria,
+                Pillar::Health,
+                "bk_llr",
+                llr,
+                1.00,
+                0.70,
+                "≥ 100%",
+            );
         }
     }
 
@@ -411,9 +511,44 @@ pub fn evaluate_berkshire(
         });
     }
 
-    // --- Pillar 3: Cash Flow & Owner Earnings ---
+    // --- Pillar 3: Cash Flow & Owner Earnings (Non-Fin) / Liquidity (Bank) ---
     let mut latest_fcf: Option<f64> = None;
-    if company_type == CompanyType::NonFinancial {
+    if company_type == CompanyType::Bank {
+        let ldr = latest_val("LDR").or_else(|| {
+            let l = latest_val("CustomerLoan")?;
+            let d = latest_val("DepositOfCustomer")?;
+            if d > 0.0 { Some(l / d) } else { None }
+        });
+        if let Some(v) = ldr {
+            if v > 1.35 {
+                red_flags.push(("bk_rf_high_ldr", format!("{:.1}%", v * 100.0)));
+            }
+        }
+        push_metric_lo(
+            &mut criteria,
+            Pillar::CashFlow,
+            "bk_ldr",
+            ldr,
+            1.05,
+            1.20,
+            "≤ 105%",
+        );
+
+        let lar = latest_val("LAR").or_else(|| {
+            let l = latest_val("CustomerLoan")?;
+            let a = latest_val("TotalAsset")?;
+            if a > 0.0 { Some(l / a) } else { None }
+        });
+        push_metric_lo(
+            &mut criteria,
+            Pillar::CashFlow,
+            "bk_lar",
+            lar,
+            0.70,
+            0.78,
+            "≤ 70%",
+        );
+    } else {
         let ocf_ni: Vec<f64> = annual_asc
             .iter()
             .filter_map(|p| {
@@ -907,6 +1042,40 @@ mod tests {
         assert_eq!(bk.company_type, CompanyType::Bank);
         assert!(bk.red_flags.iter().all(|(k, _)| *k != "bk_rf_high_debt"));
         assert!(bk.criteria.iter().all(|c| c.key != "bk_de"));
+    }
+
+    #[test]
+    fn test_bank_specific_metrics_and_risk_red_flags() {
+        let mut risky = period(
+            2025,
+            &[
+                ("NIM", 0.022),
+                ("CIR", 0.48),
+                ("COF", 0.055),
+                ("CAR", 0.075),
+                ("NPLToLoan", 0.036),
+                ("LoanlossReservesToNPL", 0.42),
+                ("LDR", 1.40),
+                ("LAR", 0.80),
+                ("EquityToAsset", 0.048),
+                ("ProfitAfterTax", 5.0),
+                ("TotalAsset", 1000.0),
+                ("TotalStockHolderEquity", 48.0),
+            ],
+        );
+        risky.company_type = Some("Bank".to_string());
+        let bk = evaluate_berkshire(&HashMap::new(), &Fundamental::default(), &[risky], &[]);
+        assert_eq!(bk.company_type, CompanyType::Bank);
+        assert!(bk.criteria.iter().any(|c| c.key == "bk_nim"));
+        assert!(bk.criteria.iter().any(|c| c.key == "bk_npl"));
+        assert!(bk.criteria.iter().any(|c| c.key == "bk_llr"));
+        assert!(bk.criteria.iter().any(|c| c.key == "bk_car"));
+        assert!(bk.criteria.iter().any(|c| c.key == "bk_ldr"));
+        let rf_keys: Vec<&str> = bk.red_flags.iter().map(|(k, _)| *k).collect();
+        assert!(rf_keys.contains(&"bk_rf_low_car"));
+        assert!(rf_keys.contains(&"bk_rf_high_npl"));
+        assert!(rf_keys.contains(&"bk_rf_low_llr"));
+        assert!(rf_keys.contains(&"bk_rf_high_ldr"));
     }
 
     #[test]
