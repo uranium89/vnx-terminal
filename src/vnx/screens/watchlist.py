@@ -17,7 +17,7 @@ def fmt_vnd(v: float) -> str:
 
 
 class WatchlistScreen(Screen):
-    BINDINGS = [("enter", "open_detail", "Detail")]
+    BINDINGS = [("enter", "open_detail", "Detail"), ("m", "open_market", "Market")]
 
     def __init__(self, app_state) -> None:  # VnxApp
         super().__init__()
@@ -102,6 +102,11 @@ class WatchlistScreen(Screen):
             table.update_cell(sym, "vol", vol, update_width=True)
         except KeyError:
             pass
+
+    def action_open_market(self) -> None:
+        from .market import MarketScreen
+
+        self.app.push_screen(MarketScreen(self.state))
 
     def action_open_detail(self) -> None:
         table = self.query_one("#board", DataTable)
