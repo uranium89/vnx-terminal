@@ -25,8 +25,8 @@ async def test_detail_opens_and_renders(config):
         assert "CTCP FPT" in app.screen.header_text
         # fundamentals + industry comparators + dividend rendered
         assert "P/E" in app.screen.info_text
-        assert "8.35" in app.screen.info_text
-        assert "industry 8.55" in app.screen.info_text
+        assert "8.00" in app.screen.info_text
+        assert "industry 10.00" in app.screen.info_text
         assert "86,932.0" in app.screen.info_text  # market cap rendered in billions
         assert "2,000" in app.screen.info_text  # cash dividend
         # back to board

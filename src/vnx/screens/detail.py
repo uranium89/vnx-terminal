@@ -10,6 +10,7 @@ from textual.widgets import DataTable, Static
 from textual_plotext import PlotextPlot
 
 from ..i18n import current_lang, t
+from ..signals import evaluate
 
 
 def _na(x) -> str:
@@ -137,6 +138,33 @@ class DetailScreen(Screen):
         )
         if errors:
             info += "\n\n" + "\n".join(f"[yellow]{e}[/yellow]" for e in errors)
+
+        # signal panel (reuses the data already loaded above)
+        if rows or ind:
+            snap = evaluate(self.symbol, ind, rows)
+            if snap.pe_ratio is not None and snap.pb_ratio is not None:
+                val = f"P/E {snap.pe_ratio:.2f}× {t('vs_industry')} · P/B {snap.pb_ratio:.2f}×"
+            else:
+                val = t("na")
+            if snap.above_ma50 is True:
+                trend = t("above_ma50")
+            elif snap.above_ma50 is False:
+                trend = t("below_ma50")
+            else:
+                trend = t("na")
+            d52 = f"{snap.dist_52w_pct:+.1f}%" if snap.dist_52w_pct is not None else t("na")
+            if snap.foreign_streak > 0:
+                flow = t("buy_streak", n=snap.foreign_streak)
+            elif snap.foreign_streak < 0:
+                flow = t("sell_streak", n=-snap.foreign_streak)
+            else:
+                flow = t("na")
+            info += (
+                "\n\n"
+                f"[b]{t('signal_valuation')}[/b]: {val}\n"
+                f"[b]{t('signal_trend')}[/b]: {trend} · 52w {d52}\n"
+                f"[b]{t('signal_flow')}[/b]: {flow}"
+            )
 
         if rows:
             dates = [r["date"] for r in rows]

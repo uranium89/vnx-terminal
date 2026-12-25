@@ -22,6 +22,7 @@ class WatchlistScreen(Screen):
         ("enter", "open_detail", "Detail"),
         ("m", "open_market", "Market"),
         ("p", "open_portfolio", "Portfolio"),
+        ("s", "open_screener", "Screener"),
     ]
 
     def __init__(self, app_state) -> None:  # VnxApp
@@ -117,6 +118,11 @@ class WatchlistScreen(Screen):
         from .portfolio import PortfolioScreen
 
         self.app.push_screen(PortfolioScreen(self.state, load_portfolio()))
+
+    def action_open_screener(self) -> None:
+        from .screener import ScreenerScreen
+
+        self.app.push_screen(ScreenerScreen(self.state))
 
     def action_open_detail(self) -> None:
         table = self.query_one("#board", DataTable)
